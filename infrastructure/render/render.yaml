@@ -40,3 +40,43 @@ services:
         sync: false
       - key: REDIS_URL # Upstash rediss:// URL
         sync: false
+      # Same value as on Vercel. Generate with `pnpm --filter @zevora/api keys:generate`.
+      - key: PROXY_SHARED_SECRET
+        sync: false
+      # Auth: Ed25519 key pair (one line, \n-escaped) from keys:generate.
+      - key: JWT_PRIVATE_KEY
+        sync: false
+      - key: JWT_PUBLIC_KEY
+        sync: false
+      - key: JWT_KID
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_REDIRECT_URI # https://<your-app>.vercel.app/api/v1/auth/google/callback
+        sync: false
+      # Email: Gmail SMTP (app password)
+      - key: SMTP_HOST
+        value: smtp.gmail.com
+      - key: SMTP_PORT
+        value: '587'
+      - key: SMTP_SECURE
+        value: 'false'
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: MAIL_FROM
+        sync: false
+      # Object storage (S3-compatible: Neon storage or AWS S3)
+      - key: AWS_ENDPOINT_URL_S3 # empty for real AWS S3
+        sync: false
+      - key: AWS_REGION
+        sync: false
+      - key: AWS_ACCESS_KEY_ID
+        sync: false
+      - key: AWS_SECRET_ACCESS_KEY
+        sync: false
+      - key: S3_BUCKET_MEDIA
+        sync: false

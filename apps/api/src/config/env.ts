@@ -12,6 +12,14 @@ const commaList = z
 
 /** `.env` templates leave unused keys blank (`KEY=`); treat blank as "not set". */
 const blankAsUndefined = (value: unknown) => (value === '' ? undefined : value);
+const optional = <T extends z.ZodType>(schema: T) =>
+  z.preprocess(blankAsUndefined, schema.optional());
+
+/** PEM keys are stored on one line in .env / dashboards with literal "\n" sequences. */
+const pem = z
+  .string()
+  .min(1)
+  .transform((value) => value.replace(/\\n/g, '\n').trim());
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -21,6 +29,11 @@ const envSchema = z.object({
 
   /** Number of reverse-proxy hops in front of the API (Render/Ingress = 1). */
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(1),
+  /**
+   * Shared with the Next.js proxy. Requests carrying it are known to come through our
+   * web app, so its `x-zevora-client-ip` header is trusted for rate limiting.
+   */
+  PROXY_SHARED_SECRET: optional(z.string().min(32)),
 
   DATABASE_URL: z.url(),
   DB_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
@@ -35,13 +48,47 @@ const envSchema = z.object({
    * on an interval so free-tier hosts that sleep on inactivity (Render) stay awake.
    * Pair with the GitHub Actions keep-alive workflow, which can also wake a sleeping instance.
    */
-  KEEPALIVE_URL: z.preprocess(blankAsUndefined, z.url().optional()),
+  KEEPALIVE_URL: optional(z.url()),
   KEEPALIVE_INTERVAL_MS: z.coerce.number().int().min(30_000).default(240_000),
 
   /** Run BullMQ workers inside the API process (free tier: no separate worker service). */
   RUN_WORKER_IN_PROCESS: z.stringbool().default(false),
 
   SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().min(1_000).default(25_000),
+
+  // ── Auth ──────────────────────────────────────────────────────────────────
+  /** Ed25519 key pair (PEM). Generate with `pnpm --filter @zevora/api keys:generate`. */
+  JWT_PRIVATE_KEY: pem,
+  JWT_PUBLIC_KEY: pem,
+  JWT_KID: z.string().min(1).default('zv-1'),
+  JWT_ISSUER: z.string().default('zevora-api'),
+  JWT_AUDIENCE: z.string().default('zevora'),
+  ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(900),
+  REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(30),
+
+  GOOGLE_CLIENT_ID: optional(z.string().min(1)),
+  GOOGLE_CLIENT_SECRET: optional(z.string().min(1)),
+  GOOGLE_REDIRECT_URI: optional(z.url()),
+
+  // ── Email (SMTP) ──────────────────────────────────────────────────────────
+  SMTP_HOST: optional(z.string().min(1)),
+  SMTP_PORT: z.coerce.number().int().default(587),
+  /** true = implicit TLS (port 465). false = STARTTLS upgrade, which we require (port 587). */
+  SMTP_SECURE: z.stringbool().default(false),
+  /** Refuse to send unless STARTTLS succeeds. Only disable for local catch-all servers (Mailpit). */
+  SMTP_REQUIRE_TLS: z.stringbool().default(true),
+  SMTP_USER: optional(z.string()),
+  SMTP_PASSWORD: optional(z.string()),
+  MAIL_FROM: z.string().default('Zevora <no-reply@zevora.local>'),
+
+  // ── Object storage (S3-compatible) ────────────────────────────────────────
+  /** Credentials/region use the AWS SDK's standard variable names. */
+  AWS_REGION: optional(z.string().min(1)),
+  AWS_ENDPOINT_URL_S3: optional(z.url()),
+  AWS_ACCESS_KEY_ID: optional(z.string().min(1)),
+  AWS_SECRET_ACCESS_KEY: optional(z.string().min(1)),
+  S3_BUCKET_MEDIA: optional(z.string().min(3)),
+  S3_FORCE_PATH_STYLE: z.stringbool().default(true),
 });
 
 export type Env = z.infer<typeof envSchema>;
@@ -60,3 +107,5 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
 export function allowedOrigins(env: Env): string[] {
   return [...new Set([new URL(env.FRONTEND_URL).origin, ...env.CORS_ORIGINS])];
 }
+
+export const isProduction = (env: Env) => env.NODE_ENV === 'production';

@@ -1,0 +1,40 @@
+import type { Request, RequestHandler } from 'express';
+import type { RateLimiter, RateLimitRule } from '../infra/rate-limit.js';
+import { AppError } from '../lib/app-error.js';
+
+/**
+ * Applies a rule keyed by `subject(req)`. Returning undefined skips the check
+ * (e.g. when the body is invalid and validation will reject it anyway).
+ */
+export function rateLimit(
+  limiter: RateLimiter,
+  rule: RateLimitRule,
+  subject: (req: Request) => string | undefined,
+): RequestHandler {
+  return async (req, res, next) => {
+    const key = subject(req);
+    if (key === undefined) return next();
+    const result = await limiter.consume(rule, key);
+    if (!result.allowed) {
+      res.setHeader('Retry-After', Math.ceil(result.retryAfterMs / 1000).toString());
+      throw new AppError('RATE_LIMITED', 'Too many attempts. Please wait and try again.', {
+        details: { retryAfterSeconds: Math.ceil(result.retryAfterMs / 1000) },
+      });
+    }
+    next();
+  };
+}
+
+export const RULES = {
+  register: { name: 'register', limit: 5, windowMs: 3_600_000 },
+  loginIp: { name: 'login-ip', limit: 20, windowMs: 900_000 },
+  loginAccount: { name: 'login-acct', limit: 8, windowMs: 900_000 },
+  emailSendIp: { name: 'email-ip', limit: 10, windowMs: 3_600_000 },
+  emailSendAccount: { name: 'email-acct', limit: 3, windowMs: 3_600_000 },
+  tokenRedeem: { name: 'token-redeem', limit: 20, windowMs: 3_600_000 },
+  refresh: { name: 'refresh', limit: 60, windowMs: 60_000 },
+  oauthStart: { name: 'oauth-start', limit: 20, windowMs: 600_000 },
+  passwordChange: { name: 'pw-change', limit: 5, windowMs: 900_000 },
+  usernameCheck: { name: 'username-check', limit: 60, windowMs: 60_000 },
+  avatarUpload: { name: 'avatar', limit: 10, windowMs: 3_600_000 },
+} satisfies Record<string, RateLimitRule>;

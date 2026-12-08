@@ -20,9 +20,6 @@ export type ProcessorRegistry = Partial<
   Record<QueueName, { processor: Processor; concurrency?: number }>
 >;
 
-/** Registered processors. Empty in Stage 1; e.g. `email` is added with auth in Stage 2. */
-export const processors: ProcessorRegistry = {};
-
 export interface RunningWorkers {
   count: number;
   close: () => Promise<void>;
@@ -31,9 +28,9 @@ export interface RunningWorkers {
 export function startWorkers(options: {
   connection: Redis;
   logger: Logger;
-  registry?: ProcessorRegistry;
+  registry: ProcessorRegistry;
 }): RunningWorkers {
-  const registry = options.registry ?? processors;
+  const { registry } = options;
   const log = options.logger.child({ component: 'workers' });
   const workers: Worker[] = [];
 

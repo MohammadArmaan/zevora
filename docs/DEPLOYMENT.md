@@ -6,7 +6,7 @@
 
 | Env        | Web                             | API / Worker                                     | DB                                             | Redis              | Storage           |
 | ---------- | ------------------------------- | ------------------------------------------------ | ---------------------------------------------- | ------------------ | ----------------- |
-| local      | `next dev` (host)               | `tsx watch` (host) **or** compose `api`          | compose Postgres 17 + pgvector (port **5433**) | compose Redis 7    | compose MinIO     |
+| local      | `next dev` (host)               | `tsx watch` (host) **or** compose `api`          | compose Postgres 17 + pgvector (port **5433**) | compose Redis 7    | compose RustFS    |
 | preview    | Vercel preview (`*.vercel.app`) | shared **staging** Render service (later)        | Neon branch `staging`                          | Upstash staging DB | S3 staging bucket |
 | production | Vercel `<app>.vercel.app`       | Render `<api>.onrender.com` (free plan to start) | Neon `main`                                    | Upstash prod DB    | AWS S3            |
 
@@ -27,7 +27,7 @@ Local dev deliberately uses plain Postgres/Redis containers rather than Neon/Ups
 - No `.env` is copied (`.dockerignore`). `HEALTHCHECK` hits `/health/live`.
 - ffmpeg is added in Stage 4 (media processing), possibly as a separate media-worker image.
 
-`docker-compose.yml`: `postgres`, `redis`, `minio` + `minio-init`, `mailpit`; profile `full` adds `migrate` → `api` → `worker` built from the Dockerfile. The Next.js app is not containerized.
+`docker-compose.yml`: `postgres`, `redis`, `s3` (RustFS) + `s3-init`, `mailpit`; profile `full` adds `migrate` → `api` → `worker` built from the Dockerfile. The Next.js app is not containerized.
 
 ## 3. Render (API)
 
@@ -65,8 +65,8 @@ Operational notes:
 ## 5. Vercel (web)
 
 - Project root directory `apps/web` (Vercel detects pnpm + Turborepo).
-- Env: `API_ORIGIN=https://<api>.onrender.com` (server-side only, used by rewrites), `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_SOCKET_URL=https://<api>.onrender.com`, `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `NEXT_PUBLIC_RAZORPAY_KEY_ID`. **No server secrets.**
-- **REST goes through the web origin.** `next.config.ts` rewrites `/api/v1/*` and `/api/health/*` to `API_ORIGIN`. The browser never calls `onrender.com` for REST, so the refresh cookie is first-party on `*.vercel.app`, and CORS isn't involved for REST at all.
+- Env: `API_ORIGIN=https://<api>.onrender.com` and `PROXY_SHARED_SECRET` (both server-side only, used by `src/proxy.ts`; the secret must equal the API's), `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_SOCKET_URL=https://<api>.onrender.com`, `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `NEXT_PUBLIC_RAZORPAY_KEY_ID`. No other server secrets.
+- **REST goes through the web origin.** `src/proxy.ts` (Next 16's replacement for middleware) forwards `/api/v1/*` and `/api/health/*` to `API_ORIGIN`, adding `x-zevora-proxy-secret` and `x-zevora-client-ip`. The API trusts that client IP (for rate limits and session metadata) only when the secret matches. The browser never calls `onrender.com` for REST, so the refresh cookie is first-party on `*.vercel.app`, and CORS isn't involved for REST at all.
 - **WebSockets go direct** to `NEXT_PUBLIC_SOCKET_URL` (Vercel cannot proxy them). The socket authenticates with the in-memory access token in the handshake, so it doesn't need cookies. CORS on the API allows `FRONTEND_URL` (+ `CORS_ORIGINS`) for the Socket.IO handshake.
 - Google OAuth redirect URI: `https://<app>.vercel.app/api/v1/auth/google/callback` (proxied to the API).
 - Preview deployments get unique URLs. Since REST is same-origin via the proxy, previews work for REST automatically; for sockets, add the preview origin pattern to the staging API's `CORS_ORIGINS`.
@@ -81,9 +81,14 @@ When needed (TURN relay for 1:1 calls behind strict NATs, self-hosted LiveKit la
 - **sandbox-runner** (Stage 8): preferably a **separate** VPS from the media services, with gVisor installed.
 - Host hardening: firewall allowing only the required ports, SSH keys only, unattended security upgrades.
 
-## 7. Object storage (AWS S3)
+## 7. Object storage (S3-compatible: Neon storage / AWS S3)
 
-Buckets: `zevora-media` (private; Block Public Access on) and `zevora-public` (map tiles, sticker thumbnails; served through CloudFront later). Bucket CORS allows `PUT`/`GET` from the web origins for presigned uploads. Lifecycle rule: abort incomplete multipart uploads after 1 day. The API uses an IAM user/role limited to these two buckets. Locally, MinIO provides the same S3 API (`S3_ENDPOINT`, `S3_FORCE_PATH_STYLE=true`).
+Production currently uses Neon's S3-compatible storage (`AWS_ENDPOINT_URL_S3` = the Neon storage endpoint, bucket `zevora`). The API speaks plain S3, so switching to AWS S3 is a config change (empty `AWS_ENDPOINT_URL_S3`).
+
+- **Avatars (Stage 2)** are uploaded _to the API_ (multipart, 5 MB cap), validated by decoding, re-encoded with sharp to a 512×512 WebP (EXIF/GPS stripped), then stored privately and served through short-lived signed GET URLs. The bucket must not allow anonymous reads.
+- **Chat media (Stage 4)** will use presigned PUTs straight from the browser plus server-side verification.
+
+Target layout on AWS: `zevora-media` (private; Block Public Access on) and `zevora-public` (map tiles, sticker thumbnails; served through CloudFront later). Bucket CORS allows `PUT`/`GET` from the web origins for presigned uploads. Lifecycle rule: abort incomplete multipart uploads after 1 day. The API uses an IAM user/role limited to these two buckets. Locally, RustFS provides the same S3 API (`AWS_ENDPOINT_URL_S3`, `S3_FORCE_PATH_STYLE=true`).
 
 ## 8. Environment variables
 
@@ -91,11 +96,11 @@ Buckets: `zevora-media` (private; Block Public Access on) and `zevora-public` (m
 
 ## 9. CI/CD (GitHub Actions)
 
-| Workflow         | Trigger                         | Does                                                                                                                                                                                                                                                                             |
-| ---------------- | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ci.yml`         | PRs, pushes to `main`           | format check → Prisma generate → migrate a Postgres service container → lint → typecheck → tests (incl. integration against Postgres + Redis services) → build. A second job builds the runtime image, checks it starts and serves `/health/live`, and builds the migrator image |
-| `deploy.yml`     | CI success on `main`, or manual | `prisma migrate deploy` on Neon (secret `NEON_DIRECT_DATABASE_URL`) → Render deploy hook (secret `RENDER_DEPLOY_HOOK_URL`)                                                                                                                                                       |
-| `keep-alive.yml` | every 5 min                     | pings `vars.API_HEALTH_URL`                                                                                                                                                                                                                                                      |
+| Workflow         | Trigger                         | Does                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ---------------- | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ci.yml`         | PRs, pushes to `main`           | format check → Prisma generate → migrate a Postgres service container → lint → typecheck → tests (incl. integration against Postgres + Redis services) → build. An `e2e` job runs Playwright against the real web + API with Postgres, Redis, Mailpit and RustFS service containers and throwaway keys. A `docker` job builds the runtime image, checks it starts and serves `/health/live`, and builds the migrator image |
+| `deploy.yml`     | CI success on `main`, or manual | `prisma migrate deploy` on Neon (secret `NEON_DIRECT_DATABASE_URL`) → Render deploy hook (secret `RENDER_DEPLOY_HOOK_URL`)                                                                                                                                                                                                                                                                                                 |
+| `keep-alive.yml` | every 5 min                     | pings `vars.API_HEALTH_URL`                                                                                                                                                                                                                                                                                                                                                                                                |
 
 Vercel deploys the web app from Git on its own (preview per PR, production on `main`).
 

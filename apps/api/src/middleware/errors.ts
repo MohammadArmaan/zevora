@@ -1,5 +1,6 @@
 import type { ApiErrorBody } from '@zevora/contracts';
 import type { ErrorRequestHandler, RequestHandler } from 'express';
+import multer from 'multer';
 import { ZodError } from 'zod';
 import { AppError } from '../lib/app-error.js';
 
@@ -37,6 +38,11 @@ export const errorHandler: ErrorRequestHandler = (error: unknown, req, res, _nex
         message: issue.message,
       })),
     });
+  } else if (error instanceof multer.MulterError) {
+    appError =
+      error.code === 'LIMIT_FILE_SIZE'
+        ? new AppError('PAYLOAD_TOO_LARGE', 'File is too large')
+        : new AppError('VALIDATION_FAILED', `Upload rejected: ${error.message}`);
   } else if (isBodyParserError(error) && error.type === 'entity.too.large') {
     appError = new AppError('PAYLOAD_TOO_LARGE', 'Request body is too large');
   } else if (isBodyParserError(error) && error.type === 'entity.parse.failed') {

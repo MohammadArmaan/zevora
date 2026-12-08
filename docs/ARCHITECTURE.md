@@ -26,7 +26,7 @@
          │      └───────┬───────────────────────┘
          ▼              ▼
   ┌─────────────┐  ┌──────────────────┐  ┌──────────────────────────┐
-  │ Neon        │  │ Upstash Redis    │  │ AWS S3 (MinIO locally)   │
+  │ Neon        │  │ Upstash Redis    │  │ AWS S3 (RustFS (S3-compatible) locally)   │
   │ PostgreSQL  │  │ adapter pub/sub, │  │ media, avatars, tiles,   │
   │ + pgvector  │  │ presence, queues,│  │ sticker library          │
   └─────────────┘  │ rate limits      │  └──────────────────────────┘
@@ -217,6 +217,6 @@ Queues: `media`, `ai`, `embeddings`, `events` (extraction), `reminders`, `push`,
 | AI            | Groq behind provider interfaces                                                    | Fast inference; swappable                                      |
 | Embeddings    | Self-hosted ONNX model + pgvector                                                  | Groq has no embeddings; no extra vendor                        |
 | Payments      | Razorpay Subscriptions behind `BillingProvider`                                    | India-first; Stripe adapter possible                           |
-| Storage       | AWS S3 (MinIO locally)                                                             | Render disk is ephemeral                                       |
+| Storage       | AWS S3 (RustFS (S3-compatible) locally)                                            | Render disk is ephemeral                                       |
 | Orchestration | Render now; Kubernetes-ready (`infrastructure/k8s`)                                | Stateless pods, probes, graceful shutdown, migrations as a Job |
 | IDs           | UUIDv7 (app-generated)                                                             | Time-ordered → index locality, safe to expose                  |

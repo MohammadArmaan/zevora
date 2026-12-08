@@ -35,7 +35,7 @@ Prerequisites: Node 24 (`nvm use`), pnpm 11 (`corepack enable`), Docker.
 ```bash
 pnpm install
 cp .env.example .env
-pnpm infra:up        # Postgres :5433, Redis :6379, MinIO :9000/:9001, Mailpit :8025
+pnpm infra:up        # Postgres :5433, Redis :6379, S3 (RustFS) :9000/:9001, Mailpit :8025
 pnpm db:migrate      # apply migrations to the local database
 pnpm dev             # web on :3000, api on :4000
 ```

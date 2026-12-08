@@ -31,7 +31,8 @@ kind load docker-image zevora-api:dev zevora-migrate:dev --name zevora
 # Secrets (point at Neon/Upstash, or at Postgres/Redis you run in the cluster)
 kubectl create namespace zevora
 kubectl -n zevora create secret generic zevora-api-secrets \
-  --from-literal=DATABASE_URL=... --from-literal=DIRECT_DATABASE_URL=... --from-literal=REDIS_URL=...
+  --from-literal=DATABASE_URL=... --from-literal=DIRECT_DATABASE_URL=... --from-literal=REDIS_URL=... \
+  --from-env-file=<(node apps/api/scripts/generate-keys.mjs | sed -E 's/^([A-Z_]+)="(.*)"$/\1=\2/')
 
 kubectl apply -k infrastructure/k8s/overlays/local
 kubectl -n zevora get pods
