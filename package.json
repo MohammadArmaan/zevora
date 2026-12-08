@@ -1,0 +1,27 @@
+{
+  "name": "zevora",
+  "private": true,
+  "packageManager": "pnpm@11.29.0",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "db:generate": "pnpm --filter @zevora/db generate",
+    "db:migrate": "pnpm --filter @zevora/db migrate:dev",
+    "db:deploy": "pnpm --filter @zevora/db migrate:deploy",
+    "infra:up": "docker compose up -d postgres redis minio minio-init mailpit",
+    "infra:down": "docker compose down"
+  },
+  "devDependencies": {
+    "prettier": "^3.6.2",
+    "turbo": "^2.11.14",
+    "typescript": "~6.0.3"
+  }
+}

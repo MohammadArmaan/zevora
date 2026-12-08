@@ -1,0 +1,21 @@
+# Run before rolling out a new API version:
+#   kubectl -n zevora delete job zevora-migrate --ignore-not-found && kubectl apply -k <overlay>
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: zevora-migrate
+spec:
+  backoffLimit: 2
+  ttlSecondsAfterFinished: 3600
+  template:
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+      containers:
+        - name: migrate
+          image: zevora-migrate:latest
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - secretRef: { name: zevora-api-secrets }

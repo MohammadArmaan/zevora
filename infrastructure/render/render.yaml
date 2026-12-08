@@ -1,0 +1,42 @@
+# Render Blueprint for the Zevora backend.
+# In Render: New → Blueprint → select this repo → Blueprint path: infrastructure/render/render.yaml
+#
+# Free-tier notes:
+#  - The web service sleeps after ~15 min without traffic. KEEPALIVE_URL + the GitHub
+#    `keep-alive` workflow keep it awake (750 free instance-hours/month covers one service 24/7).
+#  - Background workers are not available on the free plan, so RUN_WORKER_IN_PROCESS=true.
+#  - The health check uses /health/live (not /ready) on purpose: Render probes every few
+#    seconds, and probing the database would keep Neon's free compute awake 24/7.
+#  - Migrations run from GitHub Actions (deploy.yml) before the deploy hook fires,
+#    so auto-deploy is off.
+services:
+  - type: web
+    name: zevora-api
+    runtime: docker
+    plan: free
+    region: singapore # closest Render region to India; put Neon + Upstash in ap-southeast-1 too
+    dockerfilePath: ./infrastructure/docker/api.Dockerfile
+    dockerContext: .
+    healthCheckPath: /health/live
+    autoDeployTrigger: 'off'
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: LOG_LEVEL
+        value: info
+      - key: TRUST_PROXY_HOPS
+        value: '1'
+      - key: RUN_WORKER_IN_PROCESS
+        value: 'true'
+      - key: KEEPALIVE_INTERVAL_MS
+        value: '240000'
+      - key: KEEPALIVE_URL # https://<this-service>.onrender.com/health/live
+        sync: false
+      - key: FRONTEND_URL # https://<your-app>.vercel.app
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: DATABASE_URL # Neon POOLED connection string
+        sync: false
+      - key: REDIS_URL # Upstash rediss:// URL
+        sync: false

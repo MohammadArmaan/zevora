@@ -1,0 +1,51 @@
+import { createServer } from 'node:http';
+import { createApp } from './app.js';
+import { createContainer } from './container.js';
+import { startKeepAlive } from './infra/keep-alive.js';
+import { createRedis } from './infra/redis.js';
+import { createShutdown } from './infra/shutdown.js';
+import { startWorkers } from './jobs/workers.js';
+
+const container = createContainer();
+const { env, logger, health } = container;
+const shutdown = createShutdown(logger, env.SHUTDOWN_TIMEOUT_MS);
+
+const app = createApp(container);
+const server = createServer(app);
+
+// Must exceed the idle timeout of the proxy in front of us (Render / ingress) to avoid 502s.
+server.keepAliveTimeout = 65_000;
+server.headersTimeout = 66_000;
+
+server.listen(env.PORT, () => {
+  logger.info({ port: env.PORT, env: env.NODE_ENV }, 'api listening');
+});
+
+const stopKeepAlive = env.KEEPALIVE_URL
+  ? startKeepAlive({ url: env.KEEPALIVE_URL, intervalMs: env.KEEPALIVE_INTERVAL_MS, logger })
+  : () => undefined;
+
+// Free tier: no separate worker service, so run job processors in this process.
+const queueConnection = env.RUN_WORKER_IN_PROCESS
+  ? createRedis(env.REDIS_URL, 'queue', logger)
+  : undefined;
+const workers = queueConnection ? startWorkers({ connection: queueConnection, logger }) : undefined;
+
+shutdown.register('mark-not-ready', () => health.markShuttingDown());
+shutdown.register('stop-keep-alive', stopKeepAlive);
+shutdown.register('close-http', async () => {
+  await new Promise<void>((resolve, reject) => {
+    server.close((error) => (error ? reject(error) : resolve()));
+    server.closeIdleConnections();
+  });
+});
+shutdown.register('close-workers', async () => {
+  await workers?.close();
+  await queueConnection?.quit();
+});
+shutdown.register('dispose-container', container.dispose);
+shutdown.listen();
+
+process.on('unhandledRejection', (reason) => {
+  logger.error({ err: reason }, 'unhandled promise rejection');
+});

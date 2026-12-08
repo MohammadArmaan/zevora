@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: zevora-api-config
+data:
+  NODE_ENV: production
+  LOG_LEVEL: info
+  TRUST_PROXY_HOPS: '1'
+  RUN_WORKER_IN_PROCESS: 'false' # workers run in their own Deployment on k8s
+  SHUTDOWN_TIMEOUT_MS: '25000'
+  FRONTEND_URL: https://app.example.com
+  CORS_ORIGINS: ''

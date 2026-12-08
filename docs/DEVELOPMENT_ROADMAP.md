@@ -1,0 +1,91 @@
+# Zevora — Development Roadmap
+
+> Status: Stage 0 draft for review. Each stage ends with: tests green, typecheck, lint, docs updated, report of what's done and what's open. A feature is **done** only when its tests pass, not when its page renders.
+
+## Stage 0 — Planning ✅
+
+Architecture, schema, socket contract, API contract, AI design, security, deployment, billing, roadmap. Reviewed 2026-12-08.
+
+## Stage 1 — Foundation ✅ (2026-12-08)
+
+- pnpm workspace + Turborepo; `packages/config` (tsconfig/eslint/prettier presets)
+- `apps/web` (Next.js App Router, Tailwind, shadcn/ui init, Aceternity added on landing only)
+- `apps/api` (Express, TypeScript, pino, helmet, CORS, request IDs, error middleware, Zod env config, health checks, graceful shutdown, `server.ts` + `worker.ts`)
+- `packages/db` (Prisma, Neon-compatible config, first migration: extensions + User/Session tables)
+- `packages/contracts` (Zod setup, error codes, socket event map skeleton)
+- docker-compose (Postgres+pgvector, Redis, MinIO, Mailpit), API Dockerfile, `.env.example`, README
+- Vitest + Supertest setup; GitHub Actions CI
+- Added: keep-alive (self-ping + GitHub cron), deploy workflow (migrate → Render hook), Render blueprint, Kubernetes manifests (Kustomize), Vercel `/api` proxy
+- **Exit:** `pnpm dev` runs web+api; `docker compose up` works; CI is green; the Docker image builds and passes its health check.
+- Deferred to the stage that needs them: TanStack Query/Zustand/RHF (Stage 2–3), Aceternity components (landing page), Socket.IO server (Stage 3).
+
+## Stage 2 — Authentication & profiles
+
+Register/login/logout, argon2id, JWT + rotating refresh with reuse detection, email verification and reset (Mailpit locally), Google OAuth (PKCE), sessions/devices list + revoke, profile, username, avatar (via a minimal upload path), auth UI + onboarding.
+**Tests:** token tamper/expiry, refresh reuse, revoked sessions, OAuth state/nonce, rate limits.
+
+## Stage 3 — Realtime messaging (largest stage; split into 3a–3c)
+
+- **3a:** Socket gateway, handshake auth, Redis adapter, rate limiter, presence (multi-device), conversations (DM/group), message send with seq + idempotency, history pagination, chat UI (list, thread, composer, virtualized list).
+- **3b:** Receipts (watermarks), unread counts, typing, reconnection + gap sync, edit/delete/reply/forward/react, pins/stars.
+- **3c:** Group admin, invite links, blocks, keyword search (FTS), Web Push for offline users, notifications.
+- **Tests:** DM/group delivery, offline → push, duplicate prevention, reconnect gap recovery, read receipts, unauthorized room join, invalid payloads, two-instance Redis-adapter test, multi-device presence.
+
+## Stage 4 — Media & location
+
+Presigned/multipart uploads, magic-byte validation, sharp/ffmpeg processing, galleries, documents, voice notes (record + waveform), static location, live location (precision pipeline), MapLibre + self-hosted PMTiles, status updates, the sticker/GIF library (own) + upload.
+**Tests:** spoofed MIME, size limits, access control on signed URLs, expired URLs, video metadata, location authorization/expiry/revocation.
+
+## Stage 5 — Calls
+
+- **5a:** 1:1 voice/video P2P with our signaling, coturn on the media VPS, TURN credential endpoint, device selection, mute/camera, call history, multi-device ringing, ICE restart/reconnection, screen share (1:1).
+- **5b:** Group calls: mesh ≤ 4, then the self-hosted SFU for larger groups/meetings, screen share in groups.
+- **Tests:** room authorization, credential expiry, join/leave, permission denial, reconnection.
+
+## Stage 6 — AI core
+
+Provider interfaces + Groq, model registry, orchestrator, validation/repair, usage metering, message assistant, reply suggestions, chat summaries (streaming), self-hosted embeddings + hybrid NL search with citations, GIF suggestions, AI settings & conversation consent.
+**Tests:** provider timeouts, invalid output, hallucinated citations dropped, unauthorized context retrieval, limit enforcement.
+
+## Stage 7 — Calendar & meeting intelligence
+
+Calendar CRUD + UI, reminders (BullMQ + reconciliation sweep), event extraction pipeline + proposals UI, workspaces/channels, consent-based transcription, meeting summaries & action items.
+**Tests:** ambiguous dates → clarification, timezone handling, DST, dedupe, idempotent reminders, consent enforcement.
+
+## Stage 8 — SaaS & interviews
+
+Plans/entitlements from DB, Razorpay subscriptions + webhooks, billing UI, mock interviews (text → voice), sandbox-runner service (gVisor), coding interviews with Monaco, MCQ practice, analytics/history.
+**Tests:** webhook signature/duplicates/ordering, expiry/grace, upgrade/downgrade, premium access denial, sandbox limits (timeout, memory, no network, fork bombs).
+
+## Stage 9 — Production readiness
+
+Security review, load tests (k6: sockets 5k concurrent per instance target, message fan-out), observability (OpenTelemetry + self-hosted error tracking), backup/restore drill, runbooks, Playwright E2E for critical journeys, closed beta.
+
+## Later
+
+Expo mobile app (shared contracts/api-client), opt-in E2EE private chats, self-hosted reverse geocoding, Stripe, Google Calendar sync, admin console.
+
+## Recommended implementation order (critical path)
+
+1 → 2 → 3a → 3b → 4 (uploads only) → 6 (assist + summaries) → 3c → 4 (rest) → 5a → 7 → 8 → 5b → 9.
+Rationale: messaging reliability is the product's foundation. Early AI (assist/summaries) proves the differentiator cheaply on top of it. Calls and the SFU carry the most infrastructure risk, so 1:1 calls come before premium features and group SFU last.
+
+## Risk register
+
+| #   | Risk                                                                                           | Impact                             | Mitigation                                                                                                              |
+| --- | ---------------------------------------------------------------------------------------------- | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| R1  | Building calls/SFU in-house is very large                                                      | Schedule                           | P2P first; self-host an OSS SFU rather than writing one; keep a `MediaProvider` interface                               |
+| R2  | Render has no inbound UDP                                                                      | Calls fail behind NAT              | coturn on a separate VPS (extra ops cost/ownership)                                                                     |
+| R3  | Cross-site cookies (Vercel ↔ Render)                                                           | Login breaks in Safari             | **Mitigated:** REST proxied through Next.js rewrites (cookie is first-party)                                            |
+| R15 | Free-tier limits (Render sleep, 512 MB, no workers; Neon compute hours; Upstash command quota) | Cold starts, OOM, quota            | Keep-alive, in-process worker, `/health/live` probe, BullMQ `drainDelay`; move to paid plans before beta                |
+| R4  | BullMQ on Upstash: per-command pricing + idle polling                                          | Cost surprise                      | Use an Upstash fixed-price plan for prod; tune `drainDelay`/`stalledInterval`; noeviction policy; monitor command count |
+| R5  | Upstash connection limits with Socket.IO adapter (2 conns/instance) + BullMQ (several/process) | Connection exhaustion at scale     | Share connections where safe; plan connection budget per instance                                                       |
+| R6  | Neon scale-to-zero / pooler limits                                                             | Latency, prepared-statement issues | Disable autosuspend in prod; use pooled URL with Prisma pgbouncer-compatible settings                                   |
+| R7  | Groq model deprecations / rate limits                                                          | AI outages                         | Model registry, boot-time availability check, circuit breaker, graceful UI degradation                                  |
+| R8  | LLM date/time hallucination                                                                    | Wrong events                       | Resolve dates in code; never auto-confirm; golden tests                                                                 |
+| R9  | AI vs privacy expectations                                                                     | Trust                              | Explicit consent per conversation, no E2EE claims, artifacts deletable                                                  |
+| R10 | Sandbox escape                                                                                 | Severe                             | gVisor, separate host, no secrets, no network                                                                           |
+| R11 | Self-hosting maps/GIFs/embeddings increases ops work                                           | Effort                             | All behind interfaces; start with small curated datasets                                                                |
+| R12 | Scope size (this is several products)                                                          | Delivery                           | Strict staging; each stage shippable on its own                                                                         |
+| R13 | Email deliverability                                                                           | Users can't verify                 | Pluggable SMTP; allow Google sign-in                                                                                    |
+| R14 | Seq row-lock hotspot in very busy groups                                                       | Write latency                      | Acceptable for v1; move to per-conversation sequences or Redis-assigned seqs if measured                                |

@@ -1,0 +1,43 @@
+# Production deploy of the backend: migrate Neon, then trigger Render.
+# Render auto-deploy is disabled (render.yaml) so schema changes always land first.
+# Required repository secrets:
+#   NEON_DIRECT_DATABASE_URL   Neon direct (non-pooler) connection string
+#   RENDER_DEPLOY_HOOK_URL     Render → service → Settings → Deploy Hook
+name: Deploy backend
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter @zevora/db...
+      - name: Apply migrations (expand-only; see docs/DEPLOYMENT.md §9)
+        run: pnpm db:deploy
+        env:
+          DIRECT_DATABASE_URL: ${{ secrets.NEON_DIRECT_DATABASE_URL }}
+      - name: Trigger Render deploy
+        run: curl -fsS -X POST "${{ secrets.RENDER_DEPLOY_HOOK_URL }}"

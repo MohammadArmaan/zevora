@@ -1,0 +1,111 @@
+# Local development infrastructure.
+#   pnpm infra:up                    → postgres, redis, minio (+buckets), mailpit
+#   docker compose --profile full up → also runs the API + worker containers (production image)
+# The Next.js app is NOT containerized; run it with `pnpm dev`.
+
+name: zevora
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: zevora
+      POSTGRES_PASSWORD: zevora
+      POSTGRES_DB: zevora
+    ports: ['5433:5432']
+    volumes: ['pgdata:/var/lib/postgresql/data']
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U zevora -d zevora']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    # noeviction: BullMQ must never have its keys evicted.
+    command: ['redis-server', '--appendonly', 'yes', '--maxmemory-policy', 'noeviction']
+    ports: ['6379:6379']
+    volumes: ['redisdata:/data']
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # S3-compatible stand-in for AWS S3 during local development.
+  minio:
+    image: minio/minio:latest
+    command: ['server', '/data', '--console-address', ':9001']
+    environment:
+      MINIO_ROOT_USER: zevora
+      MINIO_ROOT_PASSWORD: zevora-secret
+    ports: ['9000:9000', '9001:9001']
+    volumes: ['miniodata:/data']
+    healthcheck:
+      test: ['CMD', 'mc', 'ready', 'local']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  minio-init:
+    image: minio/mc:latest
+    depends_on:
+      minio: { condition: service_healthy }
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set local http://minio:9000 zevora zevora-secret &&
+      mc mb --ignore-existing local/zevora-media &&
+      mc mb --ignore-existing local/zevora-public &&
+      mc anonymous set download local/zevora-public"
+    restart: 'no'
+
+  # Catches all outgoing email locally. UI: http://localhost:8025
+  mailpit:
+    image: axllent/mailpit:latest
+    ports: ['1025:1025', '8025:8025']
+
+  migrate:
+    profiles: ['full']
+    build:
+      context: .
+      dockerfile: infrastructure/docker/api.Dockerfile
+      target: migrator
+    environment:
+      DATABASE_URL: postgresql://zevora:zevora@postgres:5432/zevora
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: 'no'
+
+  api:
+    profiles: ['full']
+    build:
+      context: .
+      dockerfile: infrastructure/docker/api.Dockerfile
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://zevora:zevora@postgres:5432/zevora
+      REDIS_URL: redis://redis:6379
+    ports: ['4000:4000']
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  worker:
+    profiles: ['full']
+    build:
+      context: .
+      dockerfile: infrastructure/docker/api.Dockerfile
+    command: ['node', 'dist/worker.js']
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://zevora:zevora@postgres:5432/zevora
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      api: { condition: service_healthy }
+
+volumes:
+  pgdata:
+  redisdata:
+  miniodata:

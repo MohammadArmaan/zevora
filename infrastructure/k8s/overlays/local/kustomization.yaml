@@ -1,0 +1,19 @@
+# Local cluster (kind / minikube / Docker Desktop k8s). See infrastructure/k8s/README.md.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+images:
+  - { name: zevora-api, newTag: dev }
+  - { name: zevora-migrate, newTag: dev }
+patches:
+  - target: { kind: HorizontalPodAutoscaler, name: zevora-api }
+    patch: |-
+      - { op: replace, path: /spec/minReplicas, value: 1 }
+      - { op: replace, path: /spec/maxReplicas, value: 3 }
+  - target: { kind: Ingress, name: zevora-api }
+    patch: |-
+      - { op: replace, path: /spec/rules/0/host, value: api.zevora.localhost }
+  - target: { kind: ConfigMap, name: zevora-api-config }
+    patch: |-
+      - { op: replace, path: /data/FRONTEND_URL, value: 'http://localhost:3000' }
