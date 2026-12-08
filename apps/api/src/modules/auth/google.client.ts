@@ -5,6 +5,8 @@ export interface GoogleIdentity {
   email: string;
   emailVerified: boolean;
   name?: string | undefined;
+  /** Profile photo URL from the `picture` claim (needs the `profile` scope). */
+  picture?: string | undefined;
 }
 
 /** Port for Google's OAuth endpoints (faked in tests). */
@@ -92,6 +94,7 @@ export class HttpGoogleOAuthClient implements GoogleOAuthClient {
       email: payload.email.toLowerCase(),
       emailVerified: payload.email_verified === true,
       name: typeof payload.name === 'string' ? payload.name : undefined,
+      picture: typeof payload.picture === 'string' ? payload.picture : undefined,
     };
   }
 }

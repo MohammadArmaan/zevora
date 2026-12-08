@@ -15,6 +15,7 @@ import { SessionService } from './modules/auth/session.service.js';
 import { TokenService } from './modules/auth/token.service.js';
 import { HealthService } from './modules/health/health.service.js';
 import { BullEmailQueue, emailProcessor, type EmailQueue } from './modules/mail/email-queue.js';
+import { HttpImageFetcher, type ImageFetcher } from './modules/users/remote-image.js';
 import { UsersService } from './modules/users/users.service.js';
 
 export interface Container {
@@ -42,6 +43,7 @@ export interface ContainerOverrides {
   emailQueue?: EmailQueue;
   storage?: ObjectStorage | null;
   googleClient?: GoogleOAuthClient | null;
+  imageFetcher?: ImageFetcher;
 }
 
 /**
@@ -90,8 +92,14 @@ export async function createContainer(
   const tokens = await TokenService.create(env);
   const sessions = new SessionService(prisma, redis, audit, logger, env);
   const auth = new AuthService(prisma, sessions, emailQueue, audit, env);
-  const google = new GoogleAuthService(prisma, redis, sessions, audit, logger, googleClient);
-  const users = new UsersService(prisma, storage, audit, logger);
+  const users = new UsersService(
+    prisma,
+    storage,
+    audit,
+    logger,
+    overrides.imageFetcher ?? new HttpImageFetcher(),
+  );
+  const google = new GoogleAuthService(prisma, redis, sessions, audit, logger, googleClient, users);
 
   const health = new HealthService(
     [

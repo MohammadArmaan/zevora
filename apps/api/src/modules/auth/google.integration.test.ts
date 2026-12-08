@@ -1,5 +1,6 @@
+import sharp from 'sharp';
 import request from 'supertest';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   createTestContext,
   integrationEnabled,
@@ -127,6 +128,98 @@ describe.skipIf(!integrationEnabled)('google sign-in', () => {
     const location = new URL(res.headers.location!);
     expect(location.host).toBe('localhost:3000');
     expect(location.searchParams.get('next')).toBe('/app');
+  });
+
+  describe('profile photo from Google', () => {
+    const PICTURE = 'https://lh3.googleusercontent.com/a/photo-id=s96-c';
+    const googlePhoto = async () => ({
+      body: await sharp({
+        create: { width: 96, height: 96, channels: 3, background: '#3366cc' },
+      })
+        .jpeg()
+        .toBuffer(),
+      contentType: 'image/jpeg',
+    });
+    const signInWithGoogle = async () => {
+      const { state, cookie } = await start();
+      return callback(state, cookie).expect(302);
+    };
+    const avatarOf = (email: string) =>
+      ctx.container.prisma.user
+        .findUniqueOrThrow({
+          where: { email },
+          include: { profile: { include: { avatar: true } } },
+        })
+        .then((u) => u.profile?.avatar ?? null);
+
+    beforeEach(async () => {
+      ctx.google.identity = { ...ctx.google.identity, picture: PICTURE };
+      ctx.images.image = await googlePhoto();
+    });
+    afterEach(() => {
+      ctx.google.identity = { ...ctx.google.identity, picture: undefined };
+    });
+
+    it('stores the Google photo as the avatar of a new account (re-encoded, in our storage)', async () => {
+      await signInWithGoogle();
+      expect(ctx.images.requested).toEqual(['https://lh3.googleusercontent.com/a/photo-id=s512-c']);
+      const avatar = await avatarOf('g.user@gmail.com');
+      expect(avatar).toMatchObject({ kind: 'AVATAR', status: 'READY', detectedMime: 'image/jpeg' });
+      const stored = ctx.storage.objects.get(avatar!.storageKey);
+      expect((await sharp(stored!.body).metadata()).format).toBe('webp');
+      expect(
+        await ctx.container.prisma.auditLog.count({ where: { action: 'user.avatar_imported' } }),
+      ).toBe(1);
+    });
+
+    it('lets the user replace it, and does not bring it back on later sign-ins', async () => {
+      await signInWithGoogle();
+      const user = await ctx.container.prisma.user.findUniqueOrThrow({
+        where: { email: 'g.user@gmail.com' },
+      });
+      // The user removes the Google photo…
+      await ctx.container.users.removeAvatar(user.id);
+      // …and signs in with Google again: the photo stays removed.
+      await signInWithGoogle();
+      expect(await avatarOf('g.user@gmail.com')).toBeNull();
+      expect(ctx.images.requested).toHaveLength(1);
+    });
+
+    it('fills in a missing photo when linking Google to an existing account', async () => {
+      await signUp(ctx, 'g.user@gmail.com', 'Existing');
+      await signInWithGoogle();
+      expect(await avatarOf('g.user@gmail.com')).not.toBeNull();
+    });
+
+    it('never overrides a photo the user already chose', async () => {
+      const { accessToken } = await signUp(ctx, 'g.user@gmail.com', 'Existing');
+      await api()
+        .put('/api/v1/me/avatar')
+        .set('Authorization', `Bearer ${accessToken}`)
+        .attach('avatar', (await googlePhoto()).body, {
+          filename: 'me.jpg',
+          contentType: 'image/jpeg',
+        })
+        .expect(200);
+      const chosen = await avatarOf('g.user@gmail.com');
+      await signInWithGoogle();
+      expect((await avatarOf('g.user@gmail.com'))?.id).toBe(chosen!.id);
+      expect(ctx.images.requested).toHaveLength(0);
+    });
+
+    it('still signs the user in when the photo cannot be downloaded', async () => {
+      ctx.images.image = new Error('network down');
+      const res = await signInWithGoogle();
+      expect(new URL(res.headers.location!).searchParams.get('next')).toBe('/onboarding');
+      expect(await avatarOf('g.user@gmail.com')).toBeNull();
+    });
+
+    it('ignores photo URLs that are not on Google hosts', async () => {
+      ctx.google.identity = { ...ctx.google.identity, picture: 'https://169.254.169.254/latest' };
+      await signInWithGoogle();
+      expect(ctx.images.requested).toHaveLength(0);
+      expect(await avatarOf('g.user@gmail.com')).toBeNull();
+    });
   });
 
   it('reports provider availability', async () => {

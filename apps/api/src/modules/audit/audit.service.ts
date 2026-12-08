@@ -15,7 +15,8 @@ export type AuditAction =
   | 'session.revoked'
   | 'session.revoked_all'
   | 'user.username_changed'
-  | 'user.avatar_changed';
+  | 'user.avatar_changed'
+  | 'user.avatar_imported';
 
 export interface AuditEntry {
   action: AuditAction;
