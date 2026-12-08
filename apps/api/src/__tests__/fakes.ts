@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Mailer, MailMessage } from '../infra/mailer.js';
 import type { ObjectStorage } from '../infra/storage.js';
 import type { GoogleIdentity, GoogleOAuthClient } from '../modules/auth/google.client.js';
+import type { ImageFetcher, RemoteImage } from '../modules/users/remote-image.js';
 
 /** Test double: records emails instead of sending them. */
 export class FakeMailer implements Mailer {
@@ -88,5 +89,16 @@ export class FakeGoogleClient implements GoogleOAuthClient {
     if (challenge !== issued.codeChallenge) return Promise.reject(new Error('PKCE mismatch'));
     if (nonce !== issued.nonce) return Promise.reject(new Error('nonce mismatch'));
     return Promise.resolve(this.identity);
+  }
+}
+
+/** Test double for remote image downloads: records requested URLs, serves a fixed image. */
+export class FakeImageFetcher implements ImageFetcher {
+  readonly requested: string[] = [];
+  image: RemoteImage | Error = new Error('no image configured');
+
+  fetch(url: URL): Promise<RemoteImage> {
+    this.requested.push(url.toString());
+    return this.image instanceof Error ? Promise.reject(this.image) : Promise.resolve(this.image);
   }
 }

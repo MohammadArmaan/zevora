@@ -12,6 +12,7 @@ import type { ObjectStorage } from '../../infra/storage.js';
 import { AppError } from '../../lib/app-error.js';
 import type { AuditService } from '../audit/audit.service.js';
 import { processAvatar } from './avatar.js';
+import { googleAvatarUrl, type ImageFetcher } from './remote-image.js';
 
 const AVATAR_URL_TTL_SECONDS = 3600;
 
@@ -24,6 +25,7 @@ export class UsersService {
     private readonly storage: ObjectStorage | undefined,
     private readonly audit: AuditService,
     private readonly logger: Logger,
+    private readonly imageFetcher?: ImageFetcher,
   ) {}
 
   private async avatarUrl(storageKey: string | undefined): Promise<string | null> {
@@ -113,17 +115,67 @@ export class UsersService {
     upload: { buffer: Buffer; mimetype: string; size: number },
     ip: string,
   ) {
+    await this.storeAvatar(userId, upload.buffer, upload.mimetype, { replace: true });
+    await this.audit.record({ action: 'user.avatar_changed', actorId: userId, ip });
+    return this.getMe(userId);
+  }
+
+  /**
+   * Copies the user's Google profile photo into our storage, through the same
+   * validation and re-encoding as uploads. Only runs when the profile has no photo, so
+   * it never overrides one the user chose. Best effort: failures are logged, never thrown,
+   * because a missing photo must not break sign-in.
+   */
+  async importAvatarIfMissing(userId: string, pictureUrl: string | undefined): Promise<boolean> {
+    const url = googleAvatarUrl(pictureUrl);
+    if (!url || !this.storage || !this.imageFetcher) return false;
+    try {
+      const profile = await this.prisma.userProfile.findUnique({
+        where: { userId },
+        select: { avatarAssetId: true },
+      });
+      if (!profile || profile.avatarAssetId) return false;
+      const image = await this.imageFetcher.fetch(url);
+      const stored = await this.storeAvatar(userId, image.body, image.contentType, {
+        replace: false,
+      });
+      if (stored) {
+        await this.audit.record({
+          action: 'user.avatar_imported',
+          actorId: userId,
+          metadata: { provider: 'google' },
+        });
+      }
+      return stored;
+    } catch (error) {
+      this.logger.warn({ err: error, userId }, 'google avatar import failed');
+      return false;
+    }
+  }
+
+  /**
+   * Validates, re-encodes and stores an avatar, then points the profile at it.
+   * With `replace: false` the profile is left untouched (and the new object removed)
+   * if a photo was set in the meantime. Returns whether the new photo was applied.
+   */
+  private async storeAvatar(
+    userId: string,
+    input: Buffer,
+    declaredMime: string,
+    { replace }: { replace: boolean },
+  ): Promise<boolean> {
     const storage = this.requireStorage();
-    const processed = await processAvatar(upload.buffer);
+    const processed = await processAvatar(input);
     const assetId = randomUUID();
     const storageKey = `avatars/${userId}/${assetId}.webp`;
     await storage.put(storageKey, processed.data, processed.contentType);
 
-    const previous = await this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       const profile = await tx.userProfile.findUniqueOrThrow({
         where: { userId },
         include: { avatar: true },
       });
+      if (profile.avatar && !replace) return { applied: false, previous: null };
       await tx.mediaAsset.create({
         data: {
           id: assetId,
@@ -132,7 +184,7 @@ export class UsersService {
           status: 'READY',
           bucket: storage.bucket,
           storageKey,
-          declaredMime: upload.mimetype.slice(0, 100),
+          declaredMime: declaredMime.slice(0, 100),
           detectedMime: processed.detectedMime,
           sizeBytes: processed.data.length,
           width: processed.width,
@@ -147,12 +199,12 @@ export class UsersService {
           data: { status: 'DELETED', deletedAt: new Date() },
         });
       }
-      return profile.avatar;
+      return { applied: true, previous: profile.avatar };
     });
 
-    if (previous) await this.deleteObjectQuietly(previous.storageKey);
-    await this.audit.record({ action: 'user.avatar_changed', actorId: userId, ip });
-    return this.getMe(userId);
+    if (!result.applied) await this.deleteObjectQuietly(storageKey);
+    if (result.previous) await this.deleteObjectQuietly(result.previous.storageKey);
+    return result.applied;
   }
 
   async removeAvatar(userId: string): Promise<MeDto> {

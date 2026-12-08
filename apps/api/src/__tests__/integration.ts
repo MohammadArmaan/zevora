@@ -4,7 +4,7 @@ import { createApp } from '../app.js';
 import { createContainer, type Container } from '../container.js';
 import { InlineEmailQueue } from '../modules/mail/email-queue.js';
 import { makeTestEnv } from './env.js';
-import { FakeGoogleClient, FakeMailer, FakeStorage } from './fakes.js';
+import { FakeGoogleClient, FakeImageFetcher, FakeMailer, FakeStorage } from './fakes.js';
 
 export const integrationEnabled = Boolean(process.env.TEST_INTEGRATION);
 
@@ -27,6 +27,7 @@ export interface TestContext {
   mailer: FakeMailer;
   storage: FakeStorage;
   google: FakeGoogleClient;
+  images: FakeImageFetcher;
   reset: () => Promise<void>;
   close: () => Promise<void>;
 }
@@ -37,12 +38,14 @@ export async function createTestContext(options: { storage?: boolean } = {}): Pr
   const mailer = new FakeMailer();
   const storage = new FakeStorage();
   const google = new FakeGoogleClient();
+  const images = new FakeImageFetcher();
   const container = await createContainer(env, {
     logger: pino({ level: 'silent' }),
     mailer,
     emailQueue: new InlineEmailQueue(mailer),
     storage: options.storage === false ? null : storage,
     googleClient: google,
+    imageFetcher: images,
   });
   const app = createApp(container);
 
@@ -52,6 +55,7 @@ export async function createTestContext(options: { storage?: boolean } = {}): Pr
     mailer,
     storage,
     google,
+    images,
     reset: async () => {
       await container.prisma.$executeRawUnsafe(
         'TRUNCATE users, user_profiles, oauth_accounts, devices, auth_sessions, verification_tokens, audit_logs, media_assets CASCADE',
@@ -59,6 +63,8 @@ export async function createTestContext(options: { storage?: boolean } = {}): Pr
       await container.redis.flushdb();
       mailer.clear();
       storage.objects.clear();
+      images.requested.length = 0;
+      images.image = new Error('no image configured');
     },
     close: () => container.dispose(),
   };

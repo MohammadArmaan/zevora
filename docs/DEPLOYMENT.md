@@ -86,6 +86,7 @@ When needed (TURN relay for 1:1 calls behind strict NATs, self-hosted LiveKit la
 Production currently uses Neon's S3-compatible storage (`AWS_ENDPOINT_URL_S3` = the Neon storage endpoint, bucket `zevora`). The API speaks plain S3, so switching to AWS S3 is a config change (empty `AWS_ENDPOINT_URL_S3`).
 
 - **Avatars (Stage 2)** are uploaded _to the API_ (multipart, 5 MB cap), validated by decoding, re-encoded with sharp to a 512×512 WebP (EXIF/GPS stripped), then stored privately and served through short-lived signed GET URLs. The bucket must not allow anonymous reads.
+- **Google profile photos** are copied into storage the same way when a Google account is first connected and the profile has no photo (only `*.googleusercontent.com`, 5 s timeout, 5 MB cap, no redirects). Later sign-ins never re-import, so a removed or replaced photo stays that way.
 - **Chat media (Stage 4)** will use presigned PUTs straight from the browser plus server-side verification.
 
 Target layout on AWS: `zevora-media` (private; Block Public Access on) and `zevora-public` (map tiles, sticker thumbnails; served through CloudFront later). Bucket CORS allows `PUT`/`GET` from the web origins for presigned uploads. Lifecycle rule: abort incomplete multipart uploads after 1 day. The API uses an IAM user/role limited to these two buckets. Locally, RustFS provides the same S3 API (`AWS_ENDPOINT_URL_S3`, `S3_FORCE_PATH_STYLE=true`).

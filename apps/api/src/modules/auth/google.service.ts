@@ -30,6 +30,11 @@ export function safeNextPath(next: unknown): string {
   return next.slice(0, 512);
 }
 
+/** Copies a provider photo into the user's profile when they have none (UsersService). */
+export interface AvatarImporter {
+  importAvatarIfMissing(userId: string, pictureUrl: string | undefined): Promise<boolean>;
+}
+
 export type GoogleCallbackResult =
   | { ok: true; grant: SessionGrant; next: string; isNewUser: boolean }
   | { ok: false; reason: 'cancelled' | 'invalid_state' | 'email_unverified' | 'failed' };
@@ -42,6 +47,7 @@ export class GoogleAuthService {
     private readonly audit: AuditService,
     private readonly logger: Logger,
     private readonly client: GoogleOAuthClient | undefined,
+    private readonly avatars?: AvatarImporter,
   ) {}
 
   get enabled(): boolean {
@@ -101,6 +107,11 @@ export class GoogleAuthService {
     if (!identity.emailVerified) return { ok: false, reason: 'email_unverified' };
 
     const { userId, isNewUser, linked } = await this.findOrCreateUser(identity);
+    // Only when the Google account is first connected: a user who later removes or
+    // changes their photo must not get the Google one back on every sign-in.
+    if ((isNewUser || linked) && identity.picture) {
+      await this.avatars?.importAvatarIfMissing(userId, identity.picture);
+    }
     const grant = await this.sessions.create({
       userId,
       device: { platform: 'WEB' },
