@@ -13,7 +13,9 @@ services:
       POSTGRES_PASSWORD: zevora
       POSTGRES_DB: zevora
     ports: ['5433:5432']
-    volumes: ['pgdata:/var/lib/postgresql/data']
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infrastructure/docker/postgres-init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U zevora -d zevora']
       interval: 5s
