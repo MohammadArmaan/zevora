@@ -1,5 +1,7 @@
 import { BackendStatus } from '@/features/system/backend-status';
 import { Bot, CalendarClock, MessageCircle, Video } from 'lucide-react';
+import Link from 'next/link';
+import { Button } from '@/components/ui/button';
 
 const pillars = [
   {
@@ -34,6 +36,14 @@ export default function HomePage() {
           Personal and professional communication in one place, with an AI assistant that works for
           you.
         </p>
+        <div className="flex gap-3">
+          <Button asChild size="lg">
+            <Link href="/register">Get started</Link>
+          </Button>
+          <Button asChild size="lg" variant="outline">
+            <Link href="/login">Sign in</Link>
+          </Button>
+        </div>
       </section>
 
       <section aria-label="What Zevora does" className="grid w-full gap-4 sm:grid-cols-2">

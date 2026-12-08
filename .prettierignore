@@ -3,3 +3,7 @@ pnpm-lock.yaml
 **/dist
 **/generated
 **/migrations
+
+# Playwright output
+**/test-results/
+**/playwright-report/

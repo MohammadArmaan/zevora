@@ -30,6 +30,24 @@ enum DevicePlatform {
   DESKTOP
 }
 
+enum MediaKind {
+  IMAGE
+  VIDEO
+  AUDIO
+  DOCUMENT
+  AVATAR
+  STICKER
+  STATUS
+}
+
+enum MediaStatus {
+  PENDING
+  PROCESSING
+  READY
+  REJECTED
+  DELETED
+}
+
 enum VerificationPurpose {
   EMAIL_VERIFY
   PASSWORD_RESET
@@ -55,6 +73,7 @@ model User {
   sessions           AuthSession[]
   verificationTokens VerificationToken[]
   auditLogs          AuditLog[]
+  mediaAssets        MediaAsset[]
 
   @@map("users")
 }
@@ -63,13 +82,14 @@ model UserProfile {
   userId                 String     @id @map("user_id") @db.Uuid
   displayName            String     @map("display_name")
   about                  String?
-  avatarAssetId          String?    @map("avatar_asset_id") @db.Uuid
+  avatarAssetId          String?    @unique @map("avatar_asset_id") @db.Uuid
   lastSeenVisibility     Visibility @default(EVERYONE) @map("last_seen_visibility")
   profilePhotoVisibility Visibility @default(EVERYONE) @map("profile_photo_visibility")
   readReceiptsEnabled    Boolean    @default(true) @map("read_receipts_enabled")
   updatedAt              DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user   User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  avatar MediaAsset? @relation("ProfileAvatar", fields: [avatarAssetId], references: [id], onDelete: SetNull)
 
   @@map("user_profiles")
 }
@@ -126,6 +146,7 @@ model AuthSession {
 
   @@index([userId, revokedAt])
   @@index([familyId])
+  @@index([deviceId])
   @@map("auth_sessions")
 }
 
@@ -160,4 +181,29 @@ model AuditLog {
   @@index([actorId, createdAt])
   @@index([action, createdAt])
   @@map("audit_logs")
+}
+
+/// Any binary stored in object storage. Bytes never live in Postgres (docs/DATABASE_SCHEMA.md §5).
+model MediaAsset {
+  id           String      @id @default(uuid(7)) @db.Uuid
+  ownerId      String      @map("owner_id") @db.Uuid
+  kind         MediaKind
+  status       MediaStatus @default(PENDING)
+  bucket       String
+  storageKey   String      @unique @map("storage_key")
+  declaredMime String      @map("declared_mime")
+  detectedMime String?     @map("detected_mime")
+  sizeBytes    Int         @map("size_bytes")
+  width        Int?
+  height       Int?
+  durationMs   Int?        @map("duration_ms")
+  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  processedAt  DateTime?   @map("processed_at") @db.Timestamptz(3)
+  deletedAt    DateTime?   @map("deleted_at") @db.Timestamptz(3)
+
+  owner         User         @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  avatarProfile UserProfile? @relation("ProfileAvatar")
+
+  @@index([ownerId, createdAt])
+  @@map("media_assets")
 }

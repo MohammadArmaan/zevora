@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { TEST_PRIVATE_KEY, TEST_PUBLIC_KEY } from '../__tests__/env.js';
 import { allowedOrigins, loadEnv } from './env.js';
 
 const base = {
+  JWT_PRIVATE_KEY: TEST_PRIVATE_KEY,
+  JWT_PUBLIC_KEY: TEST_PUBLIC_KEY,
   DATABASE_URL: 'postgresql://u:p@localhost:5432/db',
   REDIS_URL: 'redis://localhost:6379',
   FRONTEND_URL: 'http://localhost:3000/',
@@ -47,5 +50,12 @@ describe('blank values from .env templates', () => {
   it('treats KEEPALIVE_URL= as unset instead of an invalid URL', () => {
     const env = loadEnv({ ...base, KEEPALIVE_URL: '' });
     expect(env.KEEPALIVE_URL).toBeUndefined();
+  });
+});
+
+describe('PEM keys', () => {
+  it('accepts keys stored on one line with escaped newlines', () => {
+    const env = loadEnv({ ...base, JWT_PRIVATE_KEY: TEST_PRIVATE_KEY.replace(/\n/g, '\\n') });
+    expect(env.JWT_PRIVATE_KEY).toBe(TEST_PRIVATE_KEY.trim());
   });
 });

@@ -34,22 +34,25 @@
 | GET    | `/auth/sessions`            | list active sessions/devices                                                                       |
 | DELETE | `/auth/sessions/:id`        | revoke one (emits `session:revoked`)                                                               |
 | DELETE | `/auth/sessions`            | revoke all except current                                                                          |
+| GET    | `/auth/providers`           | `{ google: boolean }`: which sign-in providers are configured                                      |
 
 ## 3. Users & contacts
 
-| Method          | Path                             | Notes                                                            |
-| --------------- | -------------------------------- | ---------------------------------------------------------------- |
-| GET             | `/me`                            | current user + profile + settings + plan summary                 |
-| PATCH           | `/me/profile`                    | displayName, about, avatarAssetId, privacy fields                |
-| PATCH           | `/me/settings`                   | timezone, locale, notification prefs                             |
-| GET             | `/users/username-available?u=`   | rate limited                                                     |
-| PATCH           | `/me/username`                   |                                                                  |
-| GET             | `/users/:id`                     | public profile (respects privacy & blocks)                       |
-| GET             | `/users/search?q=`               | exact username / email match only (anti-enumeration)             |
-| GET/POST/DELETE | `/contacts`, `/contacts/:userId` |                                                                  |
-| GET/POST/DELETE | `/blocks`, `/blocks/:userId`     |                                                                  |
-| POST            | `/me/export`                     | queues a data-export job → email/notification with a signed link |
-| DELETE          | `/me`                            | account deletion (re-auth required; 14-day grace)                |
+| Method          | Path                             | Notes                                                                                            |
+| --------------- | -------------------------------- | ------------------------------------------------------------------------------------------------ |
+| GET             | `/me`                            | current user + profile + settings + plan summary                                                 |
+| PATCH           | `/me/profile`                    | displayName, about, privacy fields (unknown fields are ignored)                                  |
+| PUT             | `/me/avatar`                     | multipart field `avatar` (JPEG/PNG/WebP, ≤ 5 MB) → re-encoded 512px WebP; 413 / 415 on bad input |
+| DELETE          | `/me/avatar`                     | removes the photo and its stored object                                                          |
+| PATCH           | `/me/settings`                   | timezone, locale, notification prefs                                                             |
+| GET             | `/users/username-available?u=`   | rate limited                                                                                     |
+| PATCH           | `/me/username`                   |                                                                                                  |
+| GET             | `/users/:id`                     | public profile (respects privacy & blocks)                                                       |
+| GET             | `/users/search?q=`               | exact username / email match only (anti-enumeration)                                             |
+| GET/POST/DELETE | `/contacts`, `/contacts/:userId` |                                                                                                  |
+| GET/POST/DELETE | `/blocks`, `/blocks/:userId`     |                                                                                                  |
+| POST            | `/me/export`                     | queues a data-export job → email/notification with a signed link                                 |
+| DELETE          | `/me`                            | account deletion (re-auth required; 14-day grace)                                                |
 
 ## 4. Conversations
 

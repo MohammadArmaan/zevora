@@ -1,30 +1,97 @@
 import { createPrismaClient, type PrismaClient } from '@zevora/db';
 import type { Redis } from 'ioredis';
-import { loadEnv, type Env } from './config/env.js';
+import { allowedOrigins, loadEnv, type Env } from './config/env.js';
 import { createLogger, type Logger } from './infra/logger.js';
+import { createMailer, type Mailer } from './infra/mailer.js';
+import { RateLimiter } from './infra/rate-limit.js';
 import { createRedis } from './infra/redis.js';
+import { createStorage, type ObjectStorage } from './infra/storage.js';
+import type { ProcessorRegistry } from './jobs/workers.js';
+import { AuditService } from './modules/audit/audit.service.js';
+import { AuthService } from './modules/auth/auth.service.js';
+import { HttpGoogleOAuthClient, type GoogleOAuthClient } from './modules/auth/google.client.js';
+import { GoogleAuthService } from './modules/auth/google.service.js';
+import { SessionService } from './modules/auth/session.service.js';
+import { TokenService } from './modules/auth/token.service.js';
 import { HealthService } from './modules/health/health.service.js';
+import { BullEmailQueue, emailProcessor, type EmailQueue } from './modules/mail/email-queue.js';
+import { UsersService } from './modules/users/users.service.js';
 
 export interface Container {
   env: Env;
   logger: Logger;
   prisma: PrismaClient;
   redis: Redis;
+  allowedOrigins: string[];
   health: HealthService;
+  limiter: RateLimiter;
+  tokens: TokenService;
+  sessions: SessionService;
+  auth: AuthService;
+  google: GoogleAuthService;
+  users: UsersService;
+  mailer: Mailer;
+  processors: ProcessorRegistry;
   dispose: () => Promise<void>;
+}
+
+/** Replaceable adapters (tests inject fakes; production builds the real ones). */
+export interface ContainerOverrides {
+  logger?: Logger;
+  mailer?: Mailer;
+  emailQueue?: EmailQueue;
+  storage?: ObjectStorage | null;
+  googleClient?: GoogleOAuthClient | null;
 }
 
 /**
  * Explicit dependency composition (no DI framework). Every long-lived resource is created
  * here exactly once and released by `dispose()`.
  */
-export function createContainer(env: Env = loadEnv()): Container {
-  const logger = createLogger(env);
+export async function createContainer(
+  env: Env = loadEnv(),
+  overrides: ContainerOverrides = {},
+): Promise<Container> {
+  const logger = overrides.logger ?? createLogger(env);
   const prisma = createPrismaClient({
     connectionString: env.DATABASE_URL,
     maxConnections: env.DB_POOL_MAX,
   });
   const redis = createRedis(env.REDIS_URL, 'cache', logger);
+  const closers: Array<() => Promise<unknown>> = [];
+
+  const mailer = overrides.mailer ?? createMailer(env, logger);
+  let emailQueue = overrides.emailQueue;
+  if (!emailQueue) {
+    const queueRedis = createRedis(env.REDIS_URL, 'queue', logger);
+    const bull = new BullEmailQueue(queueRedis);
+    emailQueue = bull;
+    closers.push(
+      () => bull.close(),
+      () => queueRedis.quit(),
+    );
+  }
+  const storage =
+    overrides.storage === null ? undefined : (overrides.storage ?? createStorage(env));
+  const googleClient =
+    overrides.googleClient === null
+      ? undefined
+      : (overrides.googleClient ??
+        (env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.GOOGLE_REDIRECT_URI
+          ? new HttpGoogleOAuthClient(
+              env.GOOGLE_CLIENT_ID,
+              env.GOOGLE_CLIENT_SECRET,
+              env.GOOGLE_REDIRECT_URI,
+            )
+          : undefined));
+
+  const audit = new AuditService(prisma, logger);
+  const limiter = new RateLimiter(redis, logger);
+  const tokens = await TokenService.create(env);
+  const sessions = new SessionService(prisma, redis, audit, logger, env);
+  const auth = new AuthService(prisma, sessions, emailQueue, audit, env);
+  const google = new GoogleAuthService(prisma, redis, sessions, audit, logger, googleClient);
+  const users = new UsersService(prisma, storage, audit, logger);
 
   const health = new HealthService(
     [
@@ -34,13 +101,27 @@ export function createContainer(env: Env = loadEnv()): Container {
     env.APP_VERSION,
   );
 
+  if (!storage) logger.warn('object storage not configured: avatar uploads disabled');
+  if (!googleClient) logger.warn('Google OAuth not configured: Google sign-in disabled');
+  if (!mailer.configured) logger.warn('SMTP not configured: emails will not be delivered');
+
   return {
     env,
     logger,
     prisma,
     redis,
+    allowedOrigins: allowedOrigins(env),
     health,
+    limiter,
+    tokens,
+    sessions,
+    auth,
+    google,
+    users,
+    mailer,
+    processors: { email: { processor: emailProcessor(mailer), concurrency: 2 } },
     dispose: async () => {
+      await Promise.allSettled(closers.map((close) => close()));
       await Promise.allSettled([prisma.$disconnect(), redis.quit()]);
     },
   };

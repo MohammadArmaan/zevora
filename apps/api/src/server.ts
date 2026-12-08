@@ -6,7 +6,7 @@ import { createRedis } from './infra/redis.js';
 import { createShutdown } from './infra/shutdown.js';
 import { startWorkers } from './jobs/workers.js';
 
-const container = createContainer();
+const container = await createContainer();
 const { env, logger, health } = container;
 const shutdown = createShutdown(logger, env.SHUTDOWN_TIMEOUT_MS);
 
@@ -29,7 +29,9 @@ const stopKeepAlive = env.KEEPALIVE_URL
 const queueConnection = env.RUN_WORKER_IN_PROCESS
   ? createRedis(env.REDIS_URL, 'queue', logger)
   : undefined;
-const workers = queueConnection ? startWorkers({ connection: queueConnection, logger }) : undefined;
+const workers = queueConnection
+  ? startWorkers({ connection: queueConnection, logger, registry: container.processors })
+  : undefined;
 
 shutdown.register('mark-not-ready', () => health.markShuttingDown());
 shutdown.register('stop-keep-alive', stopKeepAlive);

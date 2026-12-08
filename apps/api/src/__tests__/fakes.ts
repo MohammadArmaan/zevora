@@ -1,0 +1,92 @@
+import { createHash } from 'node:crypto';
+import type { Mailer, MailMessage } from '../infra/mailer.js';
+import type { ObjectStorage } from '../infra/storage.js';
+import type { GoogleIdentity, GoogleOAuthClient } from '../modules/auth/google.client.js';
+
+/** Test double: records emails instead of sending them. */
+export class FakeMailer implements Mailer {
+  readonly configured = true;
+  readonly sent: MailMessage[] = [];
+
+  send(message: MailMessage): Promise<void> {
+    this.sent.push(message);
+    return Promise.resolve();
+  }
+
+  /** Extracts the `token` query parameter from the latest email to `to`. */
+  lastToken(to: string): string {
+    const message = [...this.sent].reverse().find((m) => m.to === to);
+    const match = message?.text.match(/token=([A-Za-z0-9_-]+)/);
+    if (!match?.[1]) throw new Error(`no token email for ${to}`);
+    return match[1];
+  }
+
+  clear() {
+    this.sent.length = 0;
+  }
+}
+
+/** Test double: in-memory object storage. */
+export class FakeStorage implements ObjectStorage {
+  readonly bucket = 'test-bucket';
+  readonly objects = new Map<string, { body: Buffer; contentType: string }>();
+
+  put(key: string, body: Buffer, contentType: string): Promise<void> {
+    this.objects.set(key, { body, contentType });
+    return Promise.resolve();
+  }
+  delete(key: string): Promise<void> {
+    this.objects.delete(key);
+    return Promise.resolve();
+  }
+  signedGetUrl(key: string, expiresInSeconds: number): Promise<string> {
+    return Promise.resolve(`https://storage.test/${key}?expires=${expiresInSeconds}`);
+  }
+}
+
+/** Test double for Google: enforces nonce + PKCE exactly like the real flow. */
+export class FakeGoogleClient implements GoogleOAuthClient {
+  identity: GoogleIdentity = {
+    sub: 'google-sub-1',
+    email: 'g.user@gmail.com',
+    emailVerified: true,
+    name: 'G User',
+  };
+  private issued = new Map<string, { nonce: string; codeChallenge: string }>();
+
+  authorizationUrl({
+    state,
+    nonce,
+    codeChallenge,
+  }: {
+    state: string;
+    nonce: string;
+    codeChallenge: string;
+  }) {
+    this.issued.set(state, { nonce, codeChallenge });
+    return `https://accounts.google.test/auth?state=${state}`;
+  }
+
+  /** Simulates Google redirecting back with a code bound to `state`. */
+  codeFor(state: string): string {
+    return `code-for-${state}`;
+  }
+
+  exchangeCode({
+    code,
+    codeVerifier,
+    nonce,
+  }: {
+    code: string;
+    codeVerifier: string;
+    nonce: string;
+  }) {
+    const state = code.replace(/^code-for-/, '');
+    const issued = this.issued.get(state);
+    if (!issued) return Promise.reject(new Error('unknown code'));
+    const challenge = createHash('sha256').update(codeVerifier).digest('base64url');
+    if (challenge !== issued.codeChallenge) return Promise.reject(new Error('PKCE mismatch'));
+    if (nonce !== issued.nonce) return Promise.reject(new Error('nonce mismatch'));
+    return Promise.resolve(this.identity);
+  }
+}

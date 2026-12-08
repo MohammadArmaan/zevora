@@ -15,8 +15,9 @@
     "format:check": "prettier --check .",
     "db:generate": "pnpm --filter @zevora/db generate",
     "db:migrate": "pnpm --filter @zevora/db migrate:dev",
+    "db:new": "pnpm --filter @zevora/db migrate:new",
     "db:deploy": "pnpm --filter @zevora/db migrate:deploy",
-    "infra:up": "docker compose up -d postgres redis minio minio-init mailpit",
+    "infra:up": "docker compose up -d postgres redis s3 s3-init mailpit",
     "infra:down": "docker compose down"
   },
   "devDependencies": {

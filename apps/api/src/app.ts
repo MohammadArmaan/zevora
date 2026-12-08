@@ -3,25 +3,23 @@ import cors from 'cors';
 import express, { type Express } from 'express';
 import helmet from 'helmet';
 import { pinoHttp } from 'pino-http';
-import type { Env } from './config/env.js';
-import { allowedOrigins } from './config/env.js';
-import type { Logger } from './infra/logger.js';
+import type { Container } from './container.js';
+import { requireAuth } from './middleware/auth.js';
 import { errorHandler, notFoundHandler } from './middleware/errors.js';
+import { authRouter } from './modules/auth/auth.routes.js';
 import { healthRouter } from './modules/health/health.routes.js';
-import type { HealthService } from './modules/health/health.service.js';
+import { usersRouter } from './modules/users/users.routes.js';
 
-export interface AppDependencies {
-  env: Env;
-  logger: Logger;
-  health: HealthService;
-}
+export type AppDependencies = Pick<Container, 'env' | 'logger' | 'health' | 'allowedOrigins'> &
+  Partial<Pick<Container, 'auth' | 'google' | 'sessions' | 'tokens' | 'limiter' | 'users'>>;
 
 const SAFE_REQUEST_ID = /^[A-Za-z0-9._-]{8,128}$/;
 
 /** Builds the Express app from explicit dependencies (no globals). Used by server.ts and tests. */
-export function createApp({ env, logger, health }: AppDependencies): Express {
+export function createApp(deps: AppDependencies): Express {
+  const { env, logger, health } = deps;
   const app = express();
-  const origins = allowedOrigins(env);
+  const origins = deps.allowedOrigins;
 
   app.disable('x-powered-by');
   app.set('trust proxy', env.TRUST_PROXY_HOPS);
@@ -39,6 +37,14 @@ export function createApp({ env, logger, health }: AppDependencies): Express {
       },
       // Health probes run every few seconds; keep them out of the logs unless they fail.
       autoLogging: { ignore: (req) => req.url?.startsWith('/health') ?? false },
+      // Request bodies are never logged (passwords, tokens, message content).
+      serializers: {
+        req: (req: { id: unknown; method: string; url: string }) => ({
+          id: req.id,
+          method: req.method,
+          url: req.url.split('?')[0],
+        }),
+      },
       customLogLevel: (_req, res, err) =>
         err || res.statusCode >= 500 ? 'error' : res.statusCode >= 400 ? 'warn' : 'info',
     }),
@@ -60,8 +66,25 @@ export function createApp({ env, logger, health }: AppDependencies): Express {
 
   app.use('/health', healthRouter(health));
 
-  // Feature modules mount under /api/v1 from Stage 2 onwards.
   const v1 = express.Router();
+  const { auth, google, sessions, tokens, limiter, users } = deps;
+  if (auth && google && sessions && tokens && limiter && users) {
+    const authenticate = requireAuth(tokens, sessions);
+    v1.use(
+      '/auth',
+      authRouter({
+        env,
+        auth,
+        google,
+        sessions,
+        tokens,
+        limiter,
+        requireAuth: authenticate,
+        allowedOrigins: origins,
+      }),
+    );
+    v1.use(usersRouter({ env, users, limiter, requireAuth: authenticate }));
+  }
   app.use('/api/v1', v1);
 
   app.use(notFoundHandler);

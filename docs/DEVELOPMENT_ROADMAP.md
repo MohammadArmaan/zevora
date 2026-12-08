@@ -13,16 +13,21 @@ Architecture, schema, socket contract, API contract, AI design, security, deploy
 - `apps/api` (Express, TypeScript, pino, helmet, CORS, request IDs, error middleware, Zod env config, health checks, graceful shutdown, `server.ts` + `worker.ts`)
 - `packages/db` (Prisma, Neon-compatible config, first migration: extensions + User/Session tables)
 - `packages/contracts` (Zod setup, error codes, socket event map skeleton)
-- docker-compose (Postgres+pgvector, Redis, MinIO, Mailpit), API Dockerfile, `.env.example`, README
+- docker-compose (Postgres+pgvector, Redis, RustFS (S3-compatible), Mailpit), API Dockerfile, `.env.example`, README
 - Vitest + Supertest setup; GitHub Actions CI
 - Added: keep-alive (self-ping + GitHub cron), deploy workflow (migrate → Render hook), Render blueprint, Kubernetes manifests (Kustomize), Vercel `/api` proxy
 - **Exit:** `pnpm dev` runs web+api; `docker compose up` works; CI is green; the Docker image builds and passes its health check.
 - Deferred to the stage that needs them: TanStack Query/Zustand/RHF (Stage 2–3), Aceternity components (landing page), Socket.IO server (Stage 3).
 
-## Stage 2 — Authentication & profiles
+## Stage 2 — Authentication & profiles ✅ (2026-12-08)
 
 Register/login/logout, argon2id, JWT + rotating refresh with reuse detection, email verification and reset (Mailpit locally), Google OAuth (PKCE), sessions/devices list + revoke, profile, username, avatar (via a minimal upload path), auth UI + onboarding.
 **Tests:** token tamper/expiry, refresh reuse, revoked sessions, OAuth state/nonce, rate limits.
+
+- Done as planned, plus: Ed25519 (EdDSA) access tokens, refresh families with a 20 s rotation grace window, Redis-cached revocation, CSRF header + Origin allow-list on cookie endpoints, Redis sliding-window rate limits, anti-enumeration on register/forgot/resend, audit log.
+- Avatars upload through the API (sharp re-encode, metadata stripped) to private S3-compatible storage (Neon storage in prod) and are served via signed URLs.
+- Next.js `src/proxy.ts` forwards REST with a shared secret so the API can trust the client IP.
+- **Tests:** 62 API + 16 contracts unit/integration tests (real Postgres + Redis) and 5 Playwright end-to-end flows (sign-up → verify → onboarding → reload → sign-out; bad password; profile + avatar; remote session revoke; password reset) against local Postgres, Redis, Mailpit and RustFS. All run in CI.
 
 ## Stage 3 — Realtime messaging (largest stage; split into 3a–3c)
 
