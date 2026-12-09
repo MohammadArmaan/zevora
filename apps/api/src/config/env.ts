@@ -63,6 +63,14 @@ const envSchema = z.object({
 
   SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().min(1_000).default(25_000),
 
+  // ── Calls (WebRTC) ────────────────────────────────────────────────────────
+  /** Comma-separated STUN servers. Works for most home and office networks. */
+  STUN_URLS: z.string().default('stun:stun.l.google.com:19302'),
+  /** Comma-separated TURN URLs (relay for strict networks). Needs TURN_SHARED_SECRET. */
+  TURN_URLS: optional(z.string().min(1)),
+  /** coturn `static-auth-secret`; used to mint short-lived per-call credentials. */
+  TURN_SHARED_SECRET: optional(z.string().min(8)),
+
   // ── Auth ──────────────────────────────────────────────────────────────────
   /** Ed25519 key pair (PEM). Generate with `pnpm --filter @zevora/api keys:generate`. */
   JWT_PRIVATE_KEY: pem,

@@ -403,3 +403,70 @@ test('avatars, motto, app accent and a private chat background', async ({ browse
   await ada.context.close();
   await bob.context.close();
 });
+
+test('a video call: ring, answer, mute, camera, screen share, hang up', async ({ browser }) => {
+  const ada = await signUp(browser, 'Ada');
+  const bob = await signUp(browser, 'Bob');
+  await startChatWith(ada.page, bob.username);
+
+  // Ada rings Bob, who is somewhere else in the app.
+  await ada.page.getByRole('button', { name: 'Start video call' }).click();
+  await expect(ada.page.getByRole('dialog', { name: 'Call' })).toContainText('Calling');
+  const incoming = bob.page.getByRole('alertdialog', { name: 'Incoming call' });
+  await expect(incoming).toContainText('Incoming video call', { timeout: 20_000 });
+  await incoming.getByRole('button', { name: 'Accept call' }).click();
+
+  const adaCall = ada.page.getByRole('dialog', { name: 'Call' });
+  const bobCall = bob.page.getByRole('dialog', { name: 'Call' });
+  // Real media is flowing in both directions: the remote video has decoded frames.
+  for (const call of [adaCall, bobCall]) {
+    await expect(call.getByTestId('remote-video')).toBeVisible({ timeout: 20_000 });
+    await expect
+      .poll(
+        () =>
+          call
+            .getByTestId('remote-video')
+            .evaluate((el: HTMLVideoElement) => el.videoWidth > 0 && !el.paused),
+        { timeout: 20_000 },
+      )
+      .toBe(true);
+  }
+
+  // Mute shows up for the other person.
+  await adaCall.getByRole('button', { name: 'Mute microphone' }).click();
+  await expect(adaCall.getByRole('button', { name: 'Unmute microphone' })).toBeVisible();
+  await expect(bobCall).toContainText('muted');
+
+  // Camera off then on again.
+  await bobCall.getByRole('button', { name: 'Turn camera off' }).click();
+  await expect(bobCall.getByRole('button', { name: 'Turn camera on' })).toBeVisible();
+  await expect(adaCall.getByTestId('remote-video')).toBeHidden();
+  await bobCall.getByRole('button', { name: 'Turn camera on' }).click();
+  await expect(adaCall.getByTestId('remote-video')).toBeVisible();
+
+  // Screen share is announced to the other side.
+  await adaCall.getByRole('button', { name: 'Share screen' }).click();
+  await expect(bobCall).toContainText('sharing their screen');
+  await adaCall.getByRole('button', { name: 'Stop sharing screen' }).click();
+  await expect(bobCall).not.toContainText('sharing their screen');
+
+  // Hanging up ends it for both and leaves a line in the chat.
+  await bobCall.getByRole('button', { name: 'End call' }).click();
+  await expect(adaCall).toBeHidden();
+  await expect(bobCall).toBeHidden();
+  await expect(ada.page.getByRole('log').getByText(/Video call · \d+:\d\d/)).toBeVisible();
+});
+
+test('a declined call is recorded as missed for the caller', async ({ browser }) => {
+  const ada = await signUp(browser, 'Ada');
+  const bob = await signUp(browser, 'Bob');
+  await startChatWith(ada.page, bob.username);
+
+  await ada.page.getByRole('button', { name: 'Start voice call' }).click();
+  await bob.page
+    .getByRole('alertdialog', { name: 'Incoming call' })
+    .getByRole('button', { name: 'Decline call' })
+    .click();
+  await expect(ada.page.getByRole('dialog', { name: 'Call' })).toBeHidden();
+  await expect(ada.page.getByRole('log').getByText('Call declined · voice')).toBeVisible();
+});

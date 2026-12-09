@@ -15,6 +15,14 @@ import type {
   SendMessageInput,
 } from '../chat';
 import type { AckCallback } from './ack';
+import type {
+  CallDto,
+  CallEndReason,
+  CallMediaState,
+  CallSignal,
+  IceServer,
+} from '../calls';
+import type { UserSummary } from '../chat';
 
 export interface ClientToServerEvents {
   'auth:refresh': (payload: { token: string }, ack: AckCallback<Record<string, never>>) => void;
@@ -45,6 +53,23 @@ export interface ClientToServerEvents {
     payload: ForwardInput,
     ack: AckCallback<{ messages: MessageDto[] }>,
   ) => void;
+
+  'call:invite': (
+    payload: { conversationId: string; kind: 'VOICE' | 'VIDEO' },
+    ack: AckCallback<{ call: CallDto; iceServers: IceServer[] }>,
+  ) => void;
+  'call:accept': (
+    payload: { callId: string },
+    ack: AckCallback<{ call: CallDto; iceServers: IceServer[] }>,
+  ) => void;
+  /** Callee declines, or the caller cancels while it is still ringing. */
+  'call:reject': (payload: { callId: string }, ack: AckCallback<Record<string, never>>) => void;
+  'call:end': (payload: { callId: string }, ack: AckCallback<Record<string, never>>) => void;
+  'call:signal': (
+    payload: { callId: string; data: CallSignal },
+    ack: AckCallback<Record<string, never>>,
+  ) => void;
+  'call:media-state': (payload: CallMediaState) => void;
 
   'typing:start': (payload: { conversationId: string }) => void;
   'typing:stop': (payload: { conversationId: string }) => void;
@@ -81,6 +106,15 @@ export interface ServerToClientEvents {
   /** Keeps unread badges in sync across the user's devices. */
   'unread:changed': (payload: { conversationId: string; unreadCount: number }) => void;
   'typing:update': (payload: { conversationId: string; userId: string; isTyping: boolean }) => void;
+
+  'call:incoming': (payload: { call: CallDto; from: UserSummary }) => void;
+  /** The callee picked up: the caller should now create and send the offer. */
+  'call:accepted': (payload: { callId: string }) => void;
+  'call:signal': (payload: { callId: string; data: CallSignal }) => void;
+  'call:media-state': (payload: CallMediaState & { userId: string }) => void;
+  'call:ended': (payload: { callId: string; reason: CallEndReason; durationMs: number }) => void;
+  /** Another of your devices took the call: stop ringing here. */
+  'call:answered-elsewhere': (payload: { callId: string }) => void;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type

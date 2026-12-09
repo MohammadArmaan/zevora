@@ -36,6 +36,8 @@ export const RULES = {
   oauthStart: { name: 'oauth-start', limit: 20, windowMs: 600_000 },
   passwordChange: { name: 'pw-change', limit: 5, windowMs: 900_000 },
   usernameCheck: { name: 'username-check', limit: 60, windowMs: 60_000 },
+  callInvite: { name: 'call-invite', limit: 20, windowMs: 600_000 },
+  callSignal: { name: 'call-signal', limit: 1_200, windowMs: 60_000 },
   avatarUpload: { name: 'avatar', limit: 10, windowMs: 3_600_000 },
   userSearch: { name: 'user-search', limit: 30, windowMs: 60_000 },
   conversationCreate: { name: 'conv-create', limit: 20, windowMs: 3_600_000 },

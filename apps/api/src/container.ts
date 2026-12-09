@@ -23,6 +23,7 @@ import {
   type LinkFetcher,
 } from './modules/chat/link-preview.js';
 import { MessagesService } from './modules/chat/messages.service.js';
+import { CallsService } from './modules/calls/calls.service.js';
 import { MediaService } from './modules/media/media.service.js';
 import { PresenceService } from './modules/presence/presence.service.js';
 import { RealtimeHub } from './modules/realtime/hub.js';
@@ -45,6 +46,7 @@ export interface Container {
   conversations: ConversationsService;
   messages: MessagesService;
   media: MediaService;
+  calls: CallsService;
   presence: PresenceService;
   mailer: Mailer;
   processors: ProcessorRegistry;
@@ -126,6 +128,7 @@ export async function createContainer(
     logger,
   );
   const messages = new MessagesService(prisma, conversations, hub, storage, linkPreviews, logger);
+  const calls = new CallsService(redis, prisma, storage, conversations, messages, hub, env, logger);
   const media = new MediaService(prisma, storage, conversations, logger);
   const presence = new PresenceService(redis, prisma, logger);
 
@@ -158,6 +161,7 @@ export async function createContainer(
     conversations,
     messages,
     media,
+    calls,
     presence,
     mailer,
     processors: { email: { processor: emailProcessor(mailer), concurrency: 2 } },

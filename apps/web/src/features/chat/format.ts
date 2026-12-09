@@ -117,6 +117,22 @@ export function systemText(
     actorId === meId
       ? 'You'
       : (conversation.members.find((m) => m.user.id === actorId)?.user.displayName ?? 'Someone');
+  if (event === 'CALL') {
+    const kind = message.metadata.callKind === 'VIDEO' ? 'video' : 'voice';
+    const outcome = message.metadata.outcome;
+    const mine = actorId === meId;
+    if (outcome === 'DECLINED')
+      return mine ? `Call declined · ${kind}` : `You declined a ${kind} call`;
+    if (outcome === 'MISSED' || outcome === 'CANCELLED') {
+      return mine ? `No answer · ${kind} call` : `Missed ${kind} call`;
+    }
+    if (outcome === 'DISCONNECTED' && !message.metadata.durationMs) return `Missed ${kind} call`;
+    const ms = Number(message.metadata.durationMs ?? 0);
+    const total = Math.round(ms / 1000);
+    const length =
+      total >= 1 ? ` · ${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}` : '';
+    return `${kind === 'video' ? 'Video' : 'Voice'} call${length}`;
+  }
   if (event === 'GROUP_CREATED') return `${actor} created this group`;
   return 'Conversation updated';
 }
