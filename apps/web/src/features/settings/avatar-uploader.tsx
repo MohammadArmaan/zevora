@@ -1,13 +1,22 @@
 'use client';
 
 import { AVATAR_MAX_BYTES, AVATAR_MIME_TYPES } from '@zevora/contracts';
-import { Camera, Trash2 } from 'lucide-react';
-import { useRef } from 'react';
+import { Camera, Smile, Trash2 } from 'lucide-react';
+import { useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { isPresetUrl, PresetAvatarArt, presetIds } from '@/components/preset-avatar';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { errorMessage } from '@/lib/api/errors';
-import { useRemoveAvatar, useUploadAvatar } from '@/features/auth/api';
+import { cn } from '@/lib/utils';
+import { useRemoveAvatar, useUpdateProfile, useUploadAvatar } from '@/features/auth/api';
 
 export function initials(name: string) {
   return name
@@ -22,6 +31,8 @@ export function AvatarUploader({ name, url }: { name: string; url: string | null
   const input = useRef<HTMLInputElement>(null);
   const upload = useUploadAvatar();
   const remove = useRemoveAvatar();
+  const update = useUpdateProfile();
+  const [picking, setPicking] = useState(false);
 
   const onFile = (file: File | undefined) => {
     if (!file) return;
@@ -40,13 +51,33 @@ export function AvatarUploader({ name, url }: { name: string; url: string | null
     });
   };
 
+  const choose = (id: string) =>
+    update.mutate(
+      { avatarPreset: id },
+      {
+        onSuccess: () => {
+          setPicking(false);
+          toast.success('Avatar updated');
+        },
+        onError: (error) => toast.error(errorMessage(error)),
+      },
+    );
+
   return (
     <div className="flex items-center gap-4">
       <Avatar className="size-20">
-        {url ? <AvatarImage src={url} alt="" /> : null}
-        <AvatarFallback className="text-lg">{initials(name)}</AvatarFallback>
+        {isPresetUrl(url) ? (
+          <span className="absolute inset-0 overflow-hidden rounded-full">
+            <PresetAvatarArt id={url.slice('preset:'.length)} className="size-full" />
+          </span>
+        ) : url ? (
+          <AvatarImage src={url} alt="" />
+        ) : null}
+        <AvatarFallback className={cn('text-lg', isPresetUrl(url) && 'invisible')}>
+          {initials(name)}
+        </AvatarFallback>
       </Avatar>
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <input
           ref={input}
           type="file"
@@ -64,8 +95,10 @@ export function AvatarUploader({ name, url }: { name: string; url: string | null
           disabled={upload.isPending}
           onClick={() => input.current?.click()}
         >
-          <Camera className="size-4" />{' '}
-          {upload.isPending ? 'Uploading…' : url ? 'Change photo' : 'Add photo'}
+          <Camera className="size-4" /> {upload.isPending ? 'Uploading…' : 'Upload photo'}
+        </Button>
+        <Button type="button" variant="outline" size="sm" onClick={() => setPicking(true)}>
+          <Smile className="size-4" /> Choose an avatar
         </Button>
         {url ? (
           <Button
@@ -81,6 +114,42 @@ export function AvatarUploader({ name, url }: { name: string; url: string | null
           </Button>
         ) : null}
       </div>
+
+      <Dialog open={picking} onOpenChange={setPicking}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Choose an avatar</DialogTitle>
+            <DialogDescription>
+              Pick one of the built-in avatars. It replaces your uploaded photo.
+            </DialogDescription>
+          </DialogHeader>
+          <ul
+            className="grid max-h-[60vh] grid-cols-6 gap-2 overflow-y-auto p-1"
+            aria-label="Avatars"
+          >
+            {presetIds.map((id) => {
+              const selected = url === `preset:${id}`;
+              return (
+                <li key={id}>
+                  <button
+                    type="button"
+                    onClick={() => choose(id)}
+                    disabled={update.isPending}
+                    aria-label={`Avatar ${Number(id.slice(1))}`}
+                    aria-pressed={selected}
+                    className={cn(
+                      'block aspect-square w-full overflow-hidden rounded-full transition-transform hover:scale-105 focus-visible:ring-2 focus-visible:ring-ring',
+                      selected && 'ring-2 ring-primary ring-offset-2 ring-offset-background',
+                    )}
+                  >
+                    <PresetAvatarArt id={id} className="size-full" />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

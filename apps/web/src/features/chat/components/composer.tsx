@@ -70,6 +70,7 @@ export function Composer({
   const conversationId = conversation?.id ?? '';
   const queryClient = useQueryClient();
   const me = useMe().data;
+  const enterToSend = me?.profile.preferences.enterToSend ?? true;
   const replyTarget = useChatStore((s) => s.replyTarget[conversationId]);
   const editTarget = useChatStore((s) => s.editTarget[conversationId]);
   const setReplyTarget = useChatStore((s) => s.setReplyTarget);
@@ -577,8 +578,11 @@ export function Composer({
                 }
                 if (e.key === 'Escape' && (replyTarget || editTarget)) return cancelContext();
                 if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                  e.preventDefault();
-                  submit();
+                  // With "Enter sends" off, only Ctrl/⌘ + Enter sends and Enter adds a line.
+                  if (enterToSend || e.ctrlKey || e.metaKey) {
+                    e.preventDefault();
+                    submit();
+                  }
                 }
               }}
               className="max-h-40 min-h-10 flex-1 resize-none bg-transparent px-2 py-2 text-[15px] outline-none placeholder:text-muted-foreground"

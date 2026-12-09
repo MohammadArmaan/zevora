@@ -4,6 +4,7 @@ import {
   messagePageSchema,
   syncResponseSchema,
   userSummarySchema,
+  type ChatAppearanceInput,
   type ConversationDto,
   type CreateGroupInput,
   type MessagePage,
@@ -89,3 +90,17 @@ export function fetchSync(cursor: string | undefined) {
 }
 
 export type { ConversationDto };
+
+/** Your own look for one chat (wallpaper, accent). Applies on your devices only. */
+export function useSetChatAppearance(conversationId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: ChatAppearanceInput) =>
+      api(`/conversations/${conversationId}/appearance`, {
+        method: 'PUT',
+        body: input,
+        schema: conversationDtoSchema,
+      }),
+    onSuccess: (conversation) => upsertConversation(queryClient, conversation),
+  });
+}

@@ -6,7 +6,6 @@ import { usePathname } from 'next/navigation';
 import { Suspense, type ReactNode } from 'react';
 import { LogoMark } from '@/components/brand/logo';
 import { ThemeToggle } from '@/components/theme-toggle';
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -17,7 +16,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { useLogout, useMe } from '@/features/auth/api';
 import { useConversations } from '@/features/chat/api';
-import { initials } from '@/features/settings/avatar-uploader';
+import { UserAvatar } from '@/features/chat/components/user-avatar';
 import { cn } from '@/lib/utils';
 
 // Only features that exist are listed; Calls, Calendar and AI join as their stages land.
@@ -148,10 +147,12 @@ export function AppShell({ children }: { children: ReactNode }) {
               aria-label="Account menu"
               className="rounded-full outline-offset-2"
             >
-              <Avatar className="size-10">
-                {me.profile.avatarUrl ? <AvatarImage src={me.profile.avatarUrl} alt="" /> : null}
-                <AvatarFallback>{initials(me.profile.displayName)}</AvatarFallback>
-              </Avatar>
+              <UserAvatar
+                name={me.profile.displayName}
+                seed={me.id}
+                url={me.profile.avatarUrl}
+                className="[&>span]:size-10"
+              />
             </DropdownMenuTrigger>
             <DropdownMenuContent side="right" align="end" className="w-56">
               <DropdownMenuLabel className="font-normal">

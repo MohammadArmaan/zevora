@@ -9,6 +9,7 @@ import {
   type LoginInput,
   type MeDto,
   type RegisterInput,
+  type UpdatePreferencesInput,
   type UpdateProfileInput,
   type UpdateSettingsInput,
 } from '@zevora/contracts';
@@ -109,6 +110,15 @@ export function useUpdateProfile() {
   return useMutation({
     mutationFn: (input: UpdateProfileInput) =>
       api('/me/profile', { method: 'PATCH', body: input, schema: meDtoSchema }),
+    onSuccess: setMe,
+  });
+}
+
+export function useUpdatePreferences() {
+  const setMe = useSetMe();
+  return useMutation({
+    mutationFn: (input: UpdatePreferencesInput) =>
+      api('/me/preferences', { method: 'PATCH', body: input, schema: meDtoSchema }),
     onSuccess: setMe,
   });
 }

@@ -31,7 +31,9 @@ Register/login/logout, argon2id, JWT + rotating refresh with reuse detection, em
 
 ## Stage 3 — Realtime messaging (largest stage; split into 3a–3c)
 
-**Status: 3a and 3b committed and pushed. 3c implemented (photos, video, voice notes, audio, documents, location, link previews), awaiting review. Next: 3d personalisation/settings, then status + channels (Stage 4) and calls (Stage 5).**
+**Status: 3a, 3b and 3c committed and pushed. 3d implemented (personalisation and settings), awaiting review. Next: calls (1:1, group, screen share), then status + channels (Stage 4).**
+
+3d delivered: 36 built-in avatars drawn in code (stored as `preset:pNN`), motto and bio, app accent colours (9), text size, message spacing, reduce motion, default chat background, per-chat private wallpaper (design, colour or own picture) and accent, contact/group info dialog, Enter-to-send, link-preview toggle, message sounds and desktop notifications (silent for the chat you are reading and for muted chats), and a working read-receipts setting (hides your reads from others and theirs from you). Settings live in `user_profiles.preferences` (validated by `preferencesSchema`); per-chat looks in `conversation_members.appearance`. Tests: 252 API tests, 12 Playwright flows.
 
 3c delivered: uploads through the API with magic-byte type detection (executables blocked), images re-encoded to WebP with EXIF stripped, signed 12 h URLs refreshed on demand, albums, lightbox, document cards, audio and voice-note recorder, static location card (no map tiles, so coordinates never reach a tile server), SSRF-safe server-side Open Graph link previews with the image re-hosted, forwarding shares files by reference. Tests: 228 API tests, 10 Playwright flows. Also in 3c: camera capture (photo and video), place search for locations, shared contacts, polls, events with RSVP, and saving photos/videos/documents to the device. Tests: 240 API tests, 11 Playwright flows. Known follow-ups: cleanup job for uploads never attached to a message; voice recording and link cards are covered by API tests and manual checks, not Playwright; document download links are not auto-refreshed after expiry.
 

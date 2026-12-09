@@ -1,5 +1,15 @@
 import type { ReactNode } from 'react';
+import { Suspense } from 'react';
+import { SettingsNav } from '@/features/settings/settings-nav';
 
-export default function Layout({ children }: { children: ReactNode }) {
-  return <div className="px-4 py-6 md:px-10 md:py-10">{children}</div>;
+// Always renders `{children}`; each page guards itself with <RequireAuth>.
+export default function SettingsLayout({ children }: { children: ReactNode }) {
+  return (
+    <div className="mx-auto grid w-full max-w-3xl gap-6 p-4 md:p-8">
+      <Suspense fallback={<div className="h-10" />}>
+        <SettingsNav />
+      </Suspense>
+      {children}
+    </div>
+  );
 }

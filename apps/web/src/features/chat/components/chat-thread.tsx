@@ -2,17 +2,25 @@
 
 import { useQueryClient } from '@tanstack/react-query';
 import type { MessageDto } from '@zevora/contracts';
-import { ArrowDown, ArrowLeft, Loader2 } from 'lucide-react';
+import { ArrowDown, ArrowLeft, Info, Loader2, Palette } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Skeleton } from '@/components/ui/skeleton';
+import { resolveChatLook } from '@/lib/wallpapers';
 import { useMe } from '@/features/auth/api';
 import { useChatStore } from '@/stores/chat-store';
 import { discardPending, markRead, retryMessage } from '../actions';
 import { flattenMessages } from '../cache';
 import { useConversation, useMessages } from '../api';
 import { formatDayLabel, formatLastSeen, isSameDay, titleOf } from '../format';
+import { ChatAppearanceDialog, ChatInfoDialog } from './chat-dialogs';
 import { Composer } from './composer';
 import { ForwardDialog } from './forward-dialog';
 import { MessageBubble, PendingBubble, SystemChip, type ReceiptState } from './message-bubble';
@@ -28,11 +36,13 @@ function receiptFor(
     members: Array<{ user: { id: string }; lastDeliveredSeq: number; lastReadSeq: number }>;
   },
   meId: string,
+  shareReads: boolean,
 ): ReceiptState {
   const others = conversation.members.filter((m) => m.user.id !== meId);
   if (others.length === 0) return 'sent';
   // In a group, a tick only advances once everyone has reached that point.
-  if (others.every((m) => m.lastReadSeq >= seq)) return 'read';
+  // With your own read receipts off, you don't see other people's either.
+  if (shareReads && others.every((m) => m.lastReadSeq >= seq)) return 'read';
   if (others.every((m) => m.lastDeliveredSeq >= seq)) return 'delivered';
   return 'sent';
 }
@@ -46,6 +56,8 @@ export function ChatThread({ conversationId }: { conversationId: string }) {
   const pending = useChatStore((s) => s.pending[conversationId] ?? EMPTY);
   const typingIds = useChatStore((s) => s.typing[conversationId] ?? EMPTY);
   const peer = conversation.data?.peer;
+  const [dialog, setDialog] = useState<'info' | 'look' | null>(null);
+  const look = resolveChatLook(conversation.data?.appearance, me?.profile.preferences);
   const peerPresence = useChatStore((s) => (peer ? s.presence[peer.id] : undefined));
 
   const scroller = useRef<HTMLDivElement>(null);
@@ -178,6 +190,7 @@ export function ChatThread({ conversationId }: { conversationId: string }) {
     <section
       aria-label={title ? `Chat with ${title}` : 'Chat'}
       className="flex h-full min-h-0 flex-col"
+      data-accent={look.accent}
     >
       <header className="glass flex items-center gap-3 border-b px-3 py-3 md:px-5">
         <Button
@@ -218,9 +231,43 @@ export function ChatThread({ conversationId }: { conversationId: string }) {
             <Skeleton className="h-4 w-32" />
           </div>
         )}
+        {conversation.data ? (
+          <>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="ml-auto rounded-full"
+                  aria-label="Chat options"
+                >
+                  <Info />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-52">
+                <DropdownMenuItem onSelect={() => setDialog('info')}>
+                  <Info /> {conversation.data.type === 'DIRECT' ? 'Contact info' : 'Group info'}
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => setDialog('look')}>
+                  <Palette /> Chat appearance
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <ChatInfoDialog
+              conversation={conversation.data}
+              open={dialog === 'info'}
+              onOpenChange={(open) => setDialog(open ? 'info' : null)}
+            />
+            <ChatAppearanceDialog
+              conversation={conversation.data}
+              open={dialog === 'look'}
+              onOpenChange={(open) => setDialog(open ? 'look' : null)}
+            />
+          </>
+        ) : null}
       </header>
 
-      <div className="relative min-h-0 flex-1">
+      <div className="relative min-h-0 flex-1" style={look.style}>
         <div
           ref={scroller}
           onScroll={onScroll}
@@ -273,7 +320,12 @@ export function ChatThread({ conversationId }: { conversationId: string }) {
                         meId={me.id}
                         startsRun={startsRun}
                         endsRun={endsRun}
-                        receipt={receiptFor(message.seq, conversation.data, me.id)}
+                        receipt={receiptFor(
+                          message.seq,
+                          conversation.data,
+                          me.id,
+                          me.profile.readReceiptsEnabled,
+                        )}
                         handlers={handlers}
                         onJump={jumpTo}
                       />
