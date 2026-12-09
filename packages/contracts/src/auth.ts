@@ -43,6 +43,13 @@ export type LoginInput = z.infer<typeof loginInputSchema>;
 export const tokenInputSchema = z.object({ token: z.string().min(20).max(200) });
 export type TokenInput = z.infer<typeof tokenInputSchema>;
 
+/** The 6-digit code from the verification email (an alternative to opening its link). */
+export const verifyEmailCodeInputSchema = z.object({
+  email: emailSchema,
+  code: z.string().regex(/^\d{6}$/, 'Enter the 6-digit code'),
+});
+export type VerifyEmailCodeInput = z.infer<typeof verifyEmailCodeInputSchema>;
+
 export const emailInputSchema = z.object({ email: emailSchema });
 export type EmailInput = z.infer<typeof emailInputSchema>;
 

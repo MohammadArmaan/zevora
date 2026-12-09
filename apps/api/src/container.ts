@@ -14,6 +14,7 @@ import { GoogleAuthService } from './modules/auth/google.service.js';
 import { SessionService } from './modules/auth/session.service.js';
 import { TokenService } from './modules/auth/token.service.js';
 import { HealthService } from './modules/health/health.service.js';
+import { EmailAutomations } from './modules/mail/automations.service.js';
 import { BullEmailQueue, emailProcessor, type EmailQueue } from './modules/mail/email-queue.js';
 import { HttpImageFetcher, type ImageFetcher } from './modules/users/remote-image.js';
 import { ConversationsService } from './modules/chat/conversations.service.js';
@@ -49,6 +50,7 @@ export interface Container {
   media: MediaService;
   calls: CallsService;
   groupCalls: GroupCallsService;
+  automations: EmailAutomations;
   presence: PresenceService;
   mailer: Mailer;
   processors: ProcessorRegistry;
@@ -111,7 +113,9 @@ export async function createContainer(
   const limiter = new RateLimiter(redis, logger);
   const tokens = await TokenService.create(env);
   const sessions = new SessionService(prisma, redis, audit, logger, env);
-  const auth = new AuthService(prisma, sessions, emailQueue, audit, env);
+  const presence = new PresenceService(redis, prisma, logger);
+  const automations = new EmailAutomations(redis, prisma, emailQueue, presence, env, logger);
+  const auth = new AuthService(prisma, sessions, emailQueue, audit, env, redis, automations);
   const users = new UsersService(
     prisma,
     storage,
@@ -119,7 +123,16 @@ export async function createContainer(
     logger,
     overrides.imageFetcher ?? new HttpImageFetcher(),
   );
-  const google = new GoogleAuthService(prisma, redis, sessions, audit, logger, googleClient, users);
+  const google = new GoogleAuthService(
+    prisma,
+    redis,
+    sessions,
+    audit,
+    logger,
+    googleClient,
+    users,
+    automations,
+  );
 
   const hub = new RealtimeHub();
   const conversations = new ConversationsService(prisma, storage, hub, logger);
@@ -129,7 +142,15 @@ export async function createContainer(
     overrides.linkFetcher ?? new SafeLinkFetcher(),
     logger,
   );
-  const messages = new MessagesService(prisma, conversations, hub, storage, linkPreviews, logger);
+  const messages = new MessagesService(
+    prisma,
+    conversations,
+    hub,
+    storage,
+    linkPreviews,
+    logger,
+    automations,
+  );
   const calls = new CallsService(redis, prisma, storage, conversations, messages, hub, env, logger);
   const groupCalls = new GroupCallsService(
     redis,
@@ -142,7 +163,6 @@ export async function createContainer(
     logger,
   );
   const media = new MediaService(prisma, storage, conversations, logger);
-  const presence = new PresenceService(redis, prisma, logger);
 
   const health = new HealthService(
     [
@@ -175,9 +195,10 @@ export async function createContainer(
     media,
     calls,
     groupCalls,
+    automations,
     presence,
     mailer,
-    processors: { email: { processor: emailProcessor(mailer), concurrency: 2 } },
+    processors: { email: { processor: emailProcessor(mailer, automations), concurrency: 2 } },
     dispose: async () => {
       await Promise.allSettled(closers.map((close) => close()));
       await Promise.allSettled([prisma.$disconnect(), redis.quit()]);

@@ -2,17 +2,30 @@ import { Queue, type Processor } from 'bullmq';
 import type { Redis } from 'ioredis';
 import type { Mailer, MailMessage } from '../../infra/mailer.js';
 
-/** Port used by services: "deliver this email eventually". */
+/** Work that is decided later, when the job runs (so it always sees current state). */
+export type MailJob = { kind: 'digest' | 'feedback'; userId: string };
+
+/** Port used by services: "deliver this email eventually", or "do this mail task later". */
 export interface EmailQueue {
   enqueue(message: MailMessage): Promise<void>;
+  /** Runs `job` after `delayMs`. `jobId` must be unique per scheduling. */
+  schedule(job: MailJob, delayMs: number, jobId: string): Promise<void>;
+  /** Runs a scheduled job now instead of waiting. No-op if it already ran. */
+  promote(jobId: string): Promise<void>;
+}
+
+/** What a worker does for each kind of job. */
+export interface MailJobHandlers {
+  digest(userId: string): Promise<void>;
+  feedback(userId: string): Promise<void>;
 }
 
 /** Production: durable BullMQ queue with retries, processed by the worker. */
 export class BullEmailQueue implements EmailQueue {
-  private readonly queue: Queue<MailMessage>;
+  private readonly queue: Queue<MailMessage | { userId: string }>;
 
   constructor(connection: Redis) {
-    this.queue = new Queue<MailMessage>('email', {
+    this.queue = new Queue('email', {
       connection,
       prefix: 'zv',
       defaultJobOptions: {
@@ -28,21 +41,46 @@ export class BullEmailQueue implements EmailQueue {
     await this.queue.add('send', message);
   }
 
+  async schedule(job: MailJob, delayMs: number, jobId: string): Promise<void> {
+    await this.queue.add(job.kind, { userId: job.userId }, { delay: delayMs, jobId });
+  }
+
+  async promote(jobId: string): Promise<void> {
+    const job = await this.queue.getJob(jobId);
+    await job?.promote().catch(() => undefined);
+  }
+
   close(): Promise<void> {
     return this.queue.close();
   }
 }
 
-/** Sends immediately (tests and scripts). */
+/** Sends immediately and records scheduled work for inspection (tests and scripts). */
 export class InlineEmailQueue implements EmailQueue {
+  readonly scheduled: Array<{ job: MailJob; delayMs: number; jobId: string }> = [];
+  readonly promoted: string[] = [];
+
   constructor(private readonly mailer: Mailer) {}
+
   enqueue(message: MailMessage): Promise<void> {
     return this.mailer.send(message);
   }
+
+  schedule(job: MailJob, delayMs: number, jobId: string): Promise<void> {
+    this.scheduled.push({ job, delayMs, jobId });
+    return Promise.resolve();
+  }
+
+  promote(jobId: string): Promise<void> {
+    this.promoted.push(jobId);
+    return Promise.resolve();
+  }
 }
 
-export function emailProcessor(mailer: Mailer): Processor<MailMessage> {
+export function emailProcessor(mailer: Mailer, handlers: MailJobHandlers): Processor {
   return async (job) => {
-    await mailer.send(job.data);
+    if (job.name === 'digest') return handlers.digest((job.data as { userId: string }).userId);
+    if (job.name === 'feedback') return handlers.feedback((job.data as { userId: string }).userId);
+    await mailer.send(job.data as MailMessage);
   };
 }

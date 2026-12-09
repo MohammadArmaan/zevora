@@ -48,6 +48,7 @@ export class GoogleAuthService {
     private readonly logger: Logger,
     private readonly client: GoogleOAuthClient | undefined,
     private readonly avatars?: AvatarImporter,
+    private readonly lifecycle?: { onUserVerified(userId: string): Promise<void> },
   ) {}
 
   get enabled(): boolean {
@@ -111,6 +112,11 @@ export class GoogleAuthService {
     // changes their photo must not get the Google one back on every sign-in.
     if ((isNewUser || linked) && identity.picture) {
       await this.avatars?.importAvatarIfMissing(userId, identity.picture);
+    }
+    if (isNewUser || linked) {
+      await this.lifecycle
+        ?.onUserVerified(userId)
+        .catch((error: unknown) => this.logger.warn({ err: error }, 'welcome email failed'));
     }
     const grant = await this.sessions.create({
       userId,

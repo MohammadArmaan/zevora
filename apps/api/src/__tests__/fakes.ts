@@ -23,6 +23,16 @@ export class FakeMailer implements Mailer {
     return match[1];
   }
 
+  /** The 6-digit code in the latest verification email to `to`. */
+  lastCode(to: string): string {
+    const message = [...this.sent]
+      .reverse()
+      .find((m) => m.to === to && /\d{6} is your/.test(m.subject));
+    const match = message?.subject.match(/^(\d{6})/);
+    if (!match?.[1]) throw new Error(`no code email for ${to}`);
+    return match[1];
+  }
+
   clear() {
     this.sent.length = 0;
   }

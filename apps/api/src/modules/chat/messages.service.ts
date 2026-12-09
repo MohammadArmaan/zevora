@@ -55,6 +55,9 @@ export class MessagesService {
     private readonly storage: ObjectStorage | undefined,
     private readonly links: LinkPreviewService,
     private readonly logger: Logger,
+    private readonly observer?: {
+      onMessage(conversationId: string, senderId: string, memberIds: string[]): Promise<void>;
+    },
   ) {}
 
   /**
@@ -303,6 +306,15 @@ export class MessagesService {
         await this.conversations.announce(message.conversationId, others);
       }
       this.hub.toConversation(message.conversationId, 'message:new', { message });
+      if (message.type !== 'SYSTEM') {
+        void this.observer
+          ?.onMessage(
+            message.conversationId,
+            senderId,
+            members.map((m) => m.userId),
+          )
+          .catch((error: unknown) => this.logger.warn({ err: error }, 'message observer failed'));
+      }
       for (const member of members) {
         if (member.userId === senderId) continue;
         this.hub.toUser(member.userId, 'unread:changed', {

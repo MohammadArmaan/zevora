@@ -31,6 +31,7 @@ export interface TestContext {
   container: Container;
   app: ReturnType<typeof createApp>;
   mailer: FakeMailer;
+  emailQueue: InlineEmailQueue;
   storage: FakeStorage;
   google: FakeGoogleClient;
   images: FakeImageFetcher;
@@ -45,6 +46,7 @@ export async function createTestContext(
   const { databaseUrl, redisUrl } = testUrls();
   const env = makeTestEnv({ DATABASE_URL: databaseUrl, REDIS_URL: redisUrl, ...options.env });
   const mailer = new FakeMailer();
+  const emailQueue = new InlineEmailQueue(mailer);
   const storage = new FakeStorage();
   const google = new FakeGoogleClient();
   const images = new FakeImageFetcher();
@@ -52,7 +54,7 @@ export async function createTestContext(
   const container = await createContainer(env, {
     logger: pino({ level: 'silent' }),
     mailer,
-    emailQueue: new InlineEmailQueue(mailer),
+    emailQueue,
     storage: options.storage === false ? null : storage,
     googleClient: google,
     imageFetcher: images,
@@ -64,6 +66,7 @@ export async function createTestContext(
     container,
     app,
     mailer,
+    emailQueue,
     storage,
     google,
     images,
@@ -84,6 +87,8 @@ export async function createTestContext(
       }
       await container.redis.flushdb();
       mailer.clear();
+      emailQueue.scheduled.length = 0;
+      emailQueue.promoted.length = 0;
       storage.objects.clear();
       images.requested.length = 0;
       images.image = new Error('no image configured');

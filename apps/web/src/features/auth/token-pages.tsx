@@ -17,24 +17,64 @@ import { errorMessage } from '@/lib/api/errors';
 import { refreshSession } from '@/lib/auth/session';
 import { authApi } from './api';
 
-/** Shown after sign-up. */
+/** Shown after sign-up: enter the emailed 6-digit code (or open the link in the same email). */
 export function CheckEmail() {
   const email = useSearchParams().get('email');
+  const router = useRouter();
+  const [code, setCode] = useState('');
   const resend = useMutation({ mutationFn: (value: string) => authApi.resendVerification(value) });
+  const verify = useMutation({
+    mutationFn: (value: string) => authApi.verifyEmailCode(email ?? '', value),
+    onSuccess: () => {
+      toast.success('Email verified. You can sign in now.');
+      router.replace('/login');
+    },
+  });
   return (
     <div className="grid gap-4 text-sm">
       <MailCheck className="size-10 text-muted-foreground" aria-hidden />
       <p>
-        We sent a verification link to <strong>{email ?? 'your email'}</strong>. Open it to activate
-        your account. It expires in 24 hours.
+        We sent a 6-digit code to <strong>{email ?? 'your email'}</strong>. Enter it below, or open
+        the link in the same email. The code expires in 10 minutes.
       </p>
+      {email ? (
+        <form
+          className="grid gap-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (code.length === 6) verify.mutate(code);
+          }}
+        >
+          <label htmlFor="otp" className="font-medium">
+            Verification code
+          </label>
+          <input
+            id="otp"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            maxLength={6}
+            value={code}
+            onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
+            className="h-12 rounded-lg border bg-background px-3 text-center font-mono text-2xl tracking-[0.5em] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            placeholder="······"
+          />
+          {verify.isError ? (
+            <p role="alert" className="text-destructive">
+              {errorMessage(verify.error)}
+            </p>
+          ) : null}
+          <Button type="submit" disabled={code.length !== 6 || verify.isPending}>
+            {verify.isPending ? 'Checking…' : 'Verify'}
+          </Button>
+        </form>
+      ) : null}
       {email ? (
         <Button
           variant="outline"
           disabled={resend.isPending || resend.isSuccess}
           onClick={() => resend.mutate(email)}
         >
-          {resend.isSuccess ? 'Sent — check your inbox' : 'Resend email'}
+          {resend.isSuccess ? 'Sent — check your inbox' : 'Send a new code'}
         </Button>
       ) : null}
     </div>

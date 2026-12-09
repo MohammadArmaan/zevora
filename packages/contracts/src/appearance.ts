@@ -68,6 +68,8 @@ const preferenceFields = {
   messageSounds: z.boolean(),
   desktopNotifications: z.boolean(),
   notificationPreview: z.boolean(),
+  /** A short email when you have unread messages and are away from the app. */
+  emailNotifications: z.boolean(),
 };
 
 /** Look-and-behaviour settings. Every field has a default, so `{}` is a valid, complete set. */
@@ -82,6 +84,7 @@ export const preferencesSchema = z.object({
   messageSounds: preferenceFields.messageSounds.default(true),
   desktopNotifications: preferenceFields.desktopNotifications.default(false),
   notificationPreview: preferenceFields.notificationPreview.default(true),
+  emailNotifications: preferenceFields.emailNotifications.default(true),
 });
 export type Preferences = z.infer<typeof preferencesSchema>;
 
