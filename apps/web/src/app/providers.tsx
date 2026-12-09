@@ -1,5 +1,6 @@
 'use client';
 
+import { LookApplier } from '@/components/look-applier';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from 'next-themes';
 import { useRouter } from 'next/navigation';
@@ -38,6 +39,7 @@ export function Providers({ children }: { children: ReactNode }) {
       <QueryClientProvider client={queryClient}>
         <TooltipProvider>
           <SessionBootstrap />
+          <LookApplier />
           {children}
           <Toaster richColors position="top-center" />
         </TooltipProvider>

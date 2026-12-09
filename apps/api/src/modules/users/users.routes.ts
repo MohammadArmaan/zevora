@@ -1,5 +1,6 @@
 import {
   AVATAR_MAX_BYTES,
+  updatePreferencesInputSchema,
   updateProfileInputSchema,
   updateSettingsInputSchema,
   usernameInputSchema,
@@ -39,6 +40,15 @@ export function usersRouter({ env, users, limiter, requireAuth }: UsersRouteDeps
   router.patch('/me/profile', async (req, res) => {
     res.json(
       await users.updateProfile(authOf(req).userId, parse(updateProfileInputSchema, req.body)),
+    );
+  });
+
+  router.patch('/me/preferences', async (req, res) => {
+    res.json(
+      await users.updatePreferences(
+        authOf(req).userId,
+        parse(updatePreferencesInputSchema, req.body),
+      ),
     );
   });
 

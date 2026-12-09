@@ -6,3 +6,4 @@ export * from './health';
 export * from './socket/ack';
 export * from './socket/events';
 export * from './users';
+export * from './appearance';

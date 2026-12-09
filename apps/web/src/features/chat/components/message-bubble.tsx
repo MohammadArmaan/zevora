@@ -22,6 +22,7 @@ import {
   RotateCw,
   X,
 } from 'lucide-react';
+import { useMe } from '@/features/auth/api';
 import { reactToMessage } from '../actions';
 import { cn } from '@/lib/utils';
 import { formatBytes } from '../media';
@@ -136,6 +137,7 @@ function MessageContent({
   const documents = message.attachments.filter((a) => a.kind === 'DOCUMENT');
   const audio = message.attachments.filter((a) => a.kind === 'AUDIO');
   const location = message.type === 'LOCATION' ? locationOf(message) : null;
+  const showPreviews = useMe().data?.profile.preferences.linkPreviews ?? true;
   const caption = message.body?.trim();
   const contact =
     message.type === 'CONTACT' ? contactSchema.safeParse(message.metadata.contact) : null;
@@ -182,7 +184,9 @@ function MessageContent({
           mine={mine}
         />
       ) : null}
-      {message.linkPreview ? <LinkCard preview={message.linkPreview} mine={mine} /> : null}
+      {message.linkPreview && showPreviews ? (
+        <LinkCard preview={message.linkPreview} mine={mine} />
+      ) : null}
     </>
   );
 }
@@ -230,7 +234,7 @@ export function MessageBubble({
       >
         <div
           className={cn(
-            'min-w-0 rounded-2xl px-3.5 py-2 text-[15px] leading-snug break-words whitespace-pre-wrap shadow-sm',
+            'min-w-0 rounded-2xl px-[var(--bubble-px,0.875rem)] py-[var(--bubble-py,0.5rem)] text-[15px] leading-snug break-words whitespace-pre-wrap shadow-sm',
             mine
               ? 'bg-brand text-white shadow-brand-b/20'
               : 'bg-[var(--bubble-in)] text-foreground ring-1 ring-[var(--glass-edge)] backdrop-blur-md',

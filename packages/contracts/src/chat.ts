@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { chatAppearanceDtoSchema } from './appearance';
 import { idSchema } from './common';
 
 /** Public identity of a user inside conversations. Never includes email. */
@@ -6,7 +7,10 @@ export const userSummarySchema = z.object({
   id: idSchema,
   username: z.string().nullable(),
   displayName: z.string(),
+  /** An https link, or `preset:p07` for one of the built-in avatars. */
   avatarUrl: z.string().nullable(),
+  about: z.string().nullable().default(null),
+  motto: z.string().nullable().default(null),
 });
 export type UserSummary = z.infer<typeof userSummarySchema>;
 
@@ -189,6 +193,8 @@ export const conversationDtoSchema = z.object({
   unreadCount: z.number().int().nonnegative(),
   mutedUntil: z.string().nullable(),
   pinnedAt: z.string().nullable(),
+  /** Your own look for this chat; null means "use my app defaults". */
+  appearance: chatAppearanceDtoSchema.nullable().default(null),
   createdAt: z.string(),
   updatedAt: z.string(),
 });

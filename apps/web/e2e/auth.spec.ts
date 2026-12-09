@@ -79,7 +79,7 @@ test('profile edit and avatar upload', async ({ page }) => {
 
   await page.goto('/app/settings');
   await page.getByLabel('Display name').fill('Rear Admiral Grace');
-  await page.getByLabel('About').fill('Compilers & COBOL');
+  await page.getByLabel('Bio').fill('Compilers & COBOL');
   await page.getByRole('button', { name: 'Save changes' }).click();
   await expect(page.getByText('Profile saved')).toBeVisible();
   await page.reload();

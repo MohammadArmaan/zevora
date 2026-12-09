@@ -1,5 +1,6 @@
 import {
   ATTACHMENT_MAX_BYTES,
+  chatAppearanceInputSchema,
   createDirectInputSchema,
   deleteMessageInputSchema,
   editMessageInputSchema,
@@ -105,6 +106,11 @@ export function chatRouter({
     }
     const { message, duplicate } = await messages.send(userId, { ...body, conversationId });
     res.status(duplicate ? 200 : 201).json({ message, duplicate });
+  });
+
+  router.put('/conversations/:id/appearance', async (req, res) => {
+    const input = parse(chatAppearanceInputSchema, req.body);
+    res.json(await conversations.setAppearance(authOf(req).userId, idParam(req.params.id), input));
   });
 
   router.post('/conversations/:id/read', async (req, res) => {

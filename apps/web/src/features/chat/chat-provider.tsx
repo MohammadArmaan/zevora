@@ -6,6 +6,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { endSessionLocally, refreshSession } from '@/lib/auth/session';
 import { useAuthStore } from '@/stores/auth-store';
 import { useChatStore } from '@/stores/chat-store';
+import { notifyIncoming } from './notify';
 import { confirmDelivered } from './actions';
 import { fetchSync } from './api';
 import {
@@ -20,7 +21,8 @@ import {
 } from './cache';
 import { liveSocket } from './live';
 import { createChatSocket, emitWithAck, type ChatSocket } from './socket';
-import type { ConversationDto } from '@zevora/contracts';
+import type { ConversationDto, MeDto } from '@zevora/contracts';
+import { meKey } from '@/features/auth/api';
 
 /** Presence is only tracked for people in your chats, and the server caps one request at 200. */
 const PRESENCE_BATCH = 200;
@@ -128,6 +130,14 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       useChatStore.getState().removePending(message.clientMessageId);
       // Arrived on this device: let the sender's ticks turn grey.
       confirmDelivered(message.conversationId, message.seq);
+      notifyIncoming(
+        message,
+        queryClient
+          .getQueryData<ConversationDto[]>(keys.conversations)
+          ?.find((c) => c.id === message.conversationId),
+        queryClient.getQueryData<MeDto>(meKey),
+        (id) => router.push(`/app/c/${id}`),
+      );
     });
     socket.on('message:updated', ({ message }) => replaceMessage(queryClient, message));
     socket.on('message:removed', ({ conversationId, messageId }) =>

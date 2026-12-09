@@ -1,4 +1,5 @@
 import type { PresenceState } from '@zevora/contracts';
+import { isPresetUrl, PresetAvatarArt } from '@/components/preset-avatar';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { initials } from '@/features/settings/avatar-uploader';
 import { cn } from '@/lib/utils';
@@ -31,9 +32,16 @@ export function UserAvatar({
         size={size}
         className={size === 'lg' ? 'size-12' : size === 'default' ? 'size-11' : 'size-8'}
       >
-        {url ? <AvatarImage src={url} alt="" /> : null}
+        {isPresetUrl(url) ? (
+          <span className="absolute inset-0 overflow-hidden rounded-full">
+            <PresetAvatarArt id={url.slice('preset:'.length)} className="size-full" />
+          </span>
+        ) : url ? (
+          <AvatarImage src={url} alt="" />
+        ) : null}
         <AvatarFallback
           className={cn(
+            isPresetUrl(url) && 'invisible',
             'bg-gradient-to-br font-display font-bold text-white',
             avatarGradient(seed ?? name),
           )}

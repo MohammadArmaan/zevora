@@ -347,3 +347,59 @@ test('polls, events, contacts and saving a photo', async ({ browser }) => {
   await bob.context.close();
   await cleo.context.close();
 });
+
+test('avatars, motto, app accent and a private chat background', async ({ browser }) => {
+  const ada = await signUp(browser, 'Ada');
+  const bob = await signUp(browser, 'Bob');
+
+  // Ada picks a built-in avatar and writes a motto.
+  await ada.page.goto('/app/settings');
+  await ada.page.getByRole('button', { name: 'Choose an avatar' }).click();
+  await ada.page.getByRole('button', { name: 'Avatar 7', exact: true }).click();
+  await expect(ada.page.getByText('Avatar updated')).toBeVisible();
+  await ada.page.getByLabel('Motto').fill('Stay curious');
+  await ada.page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(ada.page.getByText('Profile saved')).toBeVisible();
+
+  // The accent colour changes the whole app straight away and survives a reload.
+  await ada.page.goto('/app/settings/appearance');
+  await ada.page.getByRole('radio', { name: 'Teal' }).click();
+  await expect(ada.page.locator('html')).toHaveAttribute('data-accent', 'teal');
+  await ada.page.reload();
+  await expect(ada.page.locator('html')).toHaveAttribute('data-accent', 'teal');
+
+  // Ada starts a chat with Bob, who then sees her motto in contact info.
+  await ada.page.goto('/app');
+  await startChatWith(ada.page, bob.username);
+  await ada.page.getByLabel('Message', { exact: true }).fill('hello');
+  await ada.page.getByLabel('Message', { exact: true }).press('Enter');
+  await expect(ada.page.getByRole('log').getByText('hello')).toBeVisible();
+  await bob.page
+    .getByRole('navigation', { name: 'Conversations' })
+    .getByRole('link', { name: /Ada/ })
+    .click();
+  await bob.page.getByRole('button', { name: 'Chat options' }).click();
+  await bob.page.getByRole('menuitem', { name: 'Contact info' }).click();
+  await expect(bob.page.getByText('“Stay curious”')).toBeVisible();
+  await bob.page.keyboard.press('Escape');
+
+  // Ada gives this chat its own look; Bob's chat is unaffected.
+  await ada.page.getByRole('button', { name: 'Chat options' }).click();
+  await ada.page.getByRole('menuitem', { name: 'Chat appearance' }).click();
+  await ada.page.getByRole('radio', { name: 'Rose' }).click();
+  await ada.page.getByRole('button', { name: 'Colour #1e3a8a' }).click();
+  await ada.page.keyboard.press('Escape');
+  const adaChat = ada.page.getByRole('region', { name: /Chat with/ });
+  await expect(adaChat).toHaveAttribute('data-accent', 'rose');
+  await expect(adaChat.locator('div.relative.min-h-0.flex-1')).toHaveCSS(
+    'background-color',
+    'rgb(30, 58, 138)',
+  );
+  await expect(bob.page.getByRole('region', { name: /Chat with/ })).not.toHaveAttribute(
+    'data-accent',
+    /.+/,
+  );
+
+  await ada.context.close();
+  await bob.context.close();
+});

@@ -31,7 +31,14 @@ describe.skipIf(!integrationEnabled)('conversations & messages (REST)', () => {
     it('finds a user by exact username only', async () => {
       const found = await api().get('/api/v1/users/search?q=@BOB').set(ada.auth).expect(200);
       expect(found.body.items).toEqual([
-        { id: bob.id, username: 'bob', displayName: 'Bob', avatarUrl: null },
+        {
+          id: bob.id,
+          username: 'bob',
+          displayName: 'Bob',
+          avatarUrl: null,
+          about: null,
+          motto: null,
+        },
       ]);
       // No prefix / fuzzy matching, and no email lookups: the directory can't be browsed.
       expect(

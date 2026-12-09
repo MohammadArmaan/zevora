@@ -82,7 +82,13 @@ export async function toMessageDto(
 export interface UserWithProfile {
   id: string;
   username: string | null;
-  profile: { displayName: string; avatar: { storageKey: string } | null } | null;
+  profile: {
+    displayName: string;
+    about: string | null;
+    motto: string | null;
+    avatarPreset: string | null;
+    avatar: { storageKey: string } | null;
+  } | null;
 }
 
 export async function toUserSummary(
@@ -94,12 +100,28 @@ export async function toUserSummary(
     id: user.id,
     username: user.username,
     displayName: user.profile?.displayName ?? user.username ?? 'Zevora user',
-    avatarUrl: key && storage ? await storage.signedGetUrl(key, AVATAR_URL_TTL_SECONDS) : null,
+    avatarUrl:
+      key && storage
+        ? await storage.signedGetUrl(key, AVATAR_URL_TTL_SECONDS)
+        : user.profile?.avatarPreset
+          ? `preset:${user.profile.avatarPreset}`
+          : null,
+    about: user.profile?.about ?? null,
+    motto: user.profile?.motto ?? null,
   };
 }
 
 export const userSummaryInclude = {
-  profile: { select: { displayName: true, avatar: { select: { storageKey: true } } } },
+  profile: {
+    select: {
+      displayName: true,
+      about: true,
+      motto: true,
+      avatarPreset: true,
+      readReceiptsEnabled: true,
+      avatar: { select: { storageKey: true } },
+    },
+  },
 } as const;
 
 export type { ConversationDto };

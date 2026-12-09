@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { Prisma, type PrismaClient } from '@zevora/db';
 import {
+  preferencesSchema,
   usernameSchema,
   type MeDto,
+  type UpdatePreferencesInput,
   type UpdateProfileInput,
   type UpdateSettingsInput,
   type UserSummary,
@@ -69,7 +71,12 @@ export class UsersService {
       profile: {
         displayName: profile.displayName,
         about: profile.about,
-        avatarUrl: await this.avatarUrl(profile.avatar?.storageKey),
+        motto: profile.motto,
+        avatarUrl:
+          (await this.avatarUrl(profile.avatar?.storageKey)) ??
+          (profile.avatarPreset ? `preset:${profile.avatarPreset}` : null),
+        avatarPreset: profile.avatarPreset,
+        preferences: preferencesSchema.parse(profile.preferences ?? {}),
         lastSeenVisibility: profile.lastSeenVisibility,
         profilePhotoVisibility: profile.profilePhotoVisibility,
         readReceiptsEnabled: profile.readReceiptsEnabled,
@@ -81,6 +88,22 @@ export class UsersService {
 
   async updateProfile(userId: string, input: UpdateProfileInput): Promise<MeDto> {
     await this.prisma.userProfile.update({ where: { userId }, data: input });
+    // A built-in avatar replaces an uploaded photo (and removing the photo is how it takes effect).
+    if (input.avatarPreset) await this.removeUploadedAvatar(userId);
+    return this.getMe(userId);
+  }
+
+  /** Merges into the stored settings; anything unset keeps its default. */
+  async updatePreferences(userId: string, input: UpdatePreferencesInput): Promise<MeDto> {
+    const { preferences } = await this.prisma.userProfile.findUniqueOrThrow({
+      where: { userId },
+      select: { preferences: true },
+    });
+    const merged = preferencesSchema.parse({
+      ...preferencesSchema.parse(preferences ?? {}),
+      ...input,
+    });
+    await this.prisma.userProfile.update({ where: { userId }, data: { preferences: merged } });
     return this.getMe(userId);
   }
 
@@ -146,9 +169,9 @@ export class UsersService {
     try {
       const profile = await this.prisma.userProfile.findUnique({
         where: { userId },
-        select: { avatarAssetId: true },
+        select: { avatarAssetId: true, avatarPreset: true },
       });
-      if (!profile || profile.avatarAssetId) return false;
+      if (!profile || profile.avatarAssetId || profile.avatarPreset) return false;
       const image = await this.imageFetcher.fetch(url);
       const stored = await this.storeAvatar(userId, image.body, image.contentType, {
         replace: false,
@@ -206,7 +229,10 @@ export class UsersService {
           processedAt: new Date(),
         },
       });
-      await tx.userProfile.update({ where: { userId }, data: { avatarAssetId: assetId } });
+      await tx.userProfile.update({
+        where: { userId },
+        data: { avatarAssetId: assetId, avatarPreset: null },
+      });
       if (profile.avatar) {
         await tx.mediaAsset.update({
           where: { id: profile.avatar.id },
@@ -222,6 +248,12 @@ export class UsersService {
   }
 
   async removeAvatar(userId: string): Promise<MeDto> {
+    await this.removeUploadedAvatar(userId);
+    await this.prisma.userProfile.update({ where: { userId }, data: { avatarPreset: null } });
+    return this.getMe(userId);
+  }
+
+  private async removeUploadedAvatar(userId: string): Promise<void> {
     const profile = await this.prisma.userProfile.findUniqueOrThrow({
       where: { userId },
       include: { avatar: true },
@@ -236,7 +268,6 @@ export class UsersService {
       ]);
       await this.deleteObjectQuietly(profile.avatar.storageKey);
     }
-    return this.getMe(userId);
   }
 
   private requireStorage(): ObjectStorage {

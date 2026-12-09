@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { displayNameSchema } from './auth';
+import { avatarPresetSchema, preferencesSchema } from './appearance';
 
 export const RESERVED_USERNAMES = [
   'admin',
@@ -62,7 +63,10 @@ export const meDtoSchema = z.object({
   profile: z.object({
     displayName: z.string(),
     about: z.string().nullable(),
+    motto: z.string().nullable(),
     avatarUrl: z.string().nullable(),
+    avatarPreset: z.string().nullable(),
+    preferences: preferencesSchema,
     lastSeenVisibility: visibilitySchema,
     profilePhotoVisibility: visibilitySchema,
     readReceiptsEnabled: z.boolean(),
@@ -76,6 +80,9 @@ export const updateProfileInputSchema = z
   .object({
     displayName: displayNameSchema,
     about: z.string().trim().max(160).nullable(),
+    motto: z.string().trim().max(60).nullable(),
+    /** Choosing a built-in avatar replaces an uploaded photo. */
+    avatarPreset: avatarPresetSchema.nullable(),
     lastSeenVisibility: visibilitySchema,
     profilePhotoVisibility: visibilitySchema,
     readReceiptsEnabled: z.boolean(),

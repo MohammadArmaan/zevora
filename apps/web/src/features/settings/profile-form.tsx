@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { z } from 'zod';
 import { FormField } from '@/components/form-field';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
   Select,
@@ -23,6 +24,7 @@ import { useUpdateProfile } from '@/features/auth/api';
 const schema = z.object({
   displayName: displayNameSchema,
   about: z.string().max(160, 'Use at most 160 characters'),
+  motto: z.string().max(60, 'Use at most 60 characters'),
   lastSeenVisibility: visibilitySchema,
   profilePhotoVisibility: visibilitySchema,
   readReceiptsEnabled: z.boolean(),
@@ -67,6 +69,7 @@ export function ProfileForm({ me }: { me: MeDto }) {
     values: {
       displayName: me.profile.displayName,
       about: me.profile.about ?? '',
+      motto: me.profile.motto ?? '',
       lastSeenVisibility: me.profile.lastSeenVisibility,
       profilePhotoVisibility: me.profile.profilePhotoVisibility,
       readReceiptsEnabled: me.profile.readReceiptsEnabled,
@@ -76,7 +79,11 @@ export function ProfileForm({ me }: { me: MeDto }) {
 
   const onSubmit = form.handleSubmit(async (values) => {
     try {
-      await update.mutateAsync({ ...values, about: values.about.trim() || null });
+      await update.mutateAsync({
+        ...values,
+        about: values.about.trim() || null,
+        motto: values.motto.trim() || null,
+      });
       toast.success('Profile saved');
     } catch (error) {
       toast.error(errorMessage(error));
@@ -91,12 +98,22 @@ export function ProfileForm({ me }: { me: MeDto }) {
         {...form.register('displayName')}
       />
       <div className="grid gap-1.5">
-        <Label htmlFor="about">About</Label>
+        <Label htmlFor="motto">Motto</Label>
+        <Input
+          id="motto"
+          maxLength={60}
+          placeholder="A short line that sums you up"
+          {...form.register('motto')}
+        />
+        {errors.motto ? <p className="text-sm text-destructive">{errors.motto.message}</p> : null}
+      </div>
+      <div className="grid gap-1.5">
+        <Label htmlFor="about">Bio</Label>
         <Textarea
           id="about"
           rows={2}
           maxLength={160}
-          placeholder="Say something about yourself"
+          placeholder="Tell people a little about yourself"
           {...form.register('about')}
         />
         {errors.about ? <p className="text-sm text-destructive">{errors.about.message}</p> : null}

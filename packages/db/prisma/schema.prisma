@@ -121,6 +121,11 @@ model UserProfile {
   userId                 String     @id @map("user_id") @db.Uuid
   displayName            String     @map("display_name")
   about                  String?
+  motto                  String?
+  /// Built-in avatar key (p01…p36) used when there is no uploaded photo.
+  avatarPreset           String?    @map("avatar_preset")
+  /// App-wide look and behaviour settings (validated by the preferences schema).
+  preferences            Json       @default("{}")
   avatarAssetId          String?    @unique @map("avatar_asset_id") @db.Uuid
   lastSeenVisibility     Visibility @default(EVERYONE) @map("last_seen_visibility")
   profilePhotoVisibility Visibility @default(EVERYONE) @map("profile_photo_visibility")
@@ -299,6 +304,8 @@ model ConversationMember {
   archivedAt       DateTime?  @map("archived_at") @db.Timestamptz(3)
   pinnedAt         DateTime?  @map("pinned_at") @db.Timestamptz(3)
   clearedAtSeq     BigInt     @default(0) @map("cleared_at_seq")
+  /// This person's own look for the chat (wallpaper, accent). Never shown to others.
+  appearance       Json?
 
   conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)

@@ -1,6 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { Prisma, type PrismaClient } from '@zevora/db';
-import type { ConversationDto, CreateGroupInput, UserSummary } from '@zevora/contracts';
+import {
+  wallpaperInputSchema,
+  type ChatAppearanceDto,
+  type ChatAppearanceInput,
+  type ConversationDto,
+  type CreateGroupInput,
+  type UserSummary,
+} from '@zevora/contracts';
+import { z } from 'zod';
 import type { Logger } from '../../infra/logger.js';
 import type { ObjectStorage } from '../../infra/storage.js';
 import { AppError } from '../../lib/app-error.js';
@@ -8,6 +16,11 @@ import type { RealtimeHub } from '../realtime/hub.js';
 import { messageInclude, toMessageDto, toUserSummary, userSummaryInclude } from './mappers.js';
 
 const LIST_LIMIT = 200;
+const WALLPAPER_URL_TTL_SECONDS = 12 * 3600;
+const storedAppearanceSchema = z.object({
+  wallpaper: wallpaperInputSchema.nullable().default(null),
+  accent: z.string().nullable().default(null),
+});
 
 const isUniqueViolation = (error: unknown) =>
   error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
@@ -59,6 +72,24 @@ export class ConversationsService {
     const lastDtos = await Promise.all(lastMessages.map((m) => toMessageDto(m, this.storage)));
     const lastByConversation = new Map(lastDtos.map((m) => [m.conversationId, m]));
 
+    // Chat wallpapers that are pictures: resolve every asset in one query.
+    const imageIds = rows.flatMap((c) => {
+      const mine = c.members.find((m) => m.userId === userId);
+      const parsed = storedAppearanceSchema.safeParse(mine?.appearance ?? {});
+      return parsed.success && parsed.data.wallpaper?.kind === 'image'
+        ? [parsed.data.wallpaper.assetId]
+        : [];
+    });
+    const images = new Map(
+      (imageIds.length
+        ? await this.prisma.mediaAsset.findMany({
+            where: { id: { in: imageIds }, status: 'READY', deletedAt: null },
+            select: { id: true, storageKey: true },
+          })
+        : []
+      ).map((a) => [a.id, a.storageKey]),
+    );
+
     const dtos = await Promise.all(
       rows.map(async (conversation): Promise<ConversationDto | null> => {
         const mine = conversation.members.find((m) => m.userId === userId);
@@ -68,7 +99,11 @@ export class ConversationsService {
             user: await toUserSummary(m.user, this.storage),
             role: m.role,
             lastDeliveredSeq: Number(m.lastDeliveredSeq),
-            lastReadSeq: Number(m.lastReadSeq),
+            // Someone who turned read receipts off never shows as having read anything.
+            lastReadSeq:
+              m.userId === userId || m.user.profile?.readReceiptsEnabled !== false
+                ? Number(m.lastReadSeq)
+                : 0,
           })),
         );
         const peer: UserSummary | null =
@@ -89,12 +124,90 @@ export class ConversationsService {
           unreadCount: mine.unreadCount,
           mutedUntil: mine.mutedUntil?.toISOString() ?? null,
           pinnedAt: mine.pinnedAt?.toISOString() ?? null,
+          appearance: await this.appearanceDto(mine.appearance, images),
           createdAt: conversation.createdAt.toISOString(),
           updatedAt: conversation.updatedAt.toISOString(),
         };
       }),
     );
     return dtos.filter((d): d is ConversationDto => d !== null);
+  }
+
+  private async appearanceDto(
+    stored: unknown,
+    images: Map<string, string>,
+  ): Promise<ChatAppearanceDto | null> {
+    const parsed = storedAppearanceSchema.safeParse(stored ?? {});
+    if (!parsed.success) return null;
+    const { wallpaper, accent } = parsed.data;
+    let resolved: ChatAppearanceDto['wallpaper'] = null;
+    if (wallpaper?.kind === 'image') {
+      const key = images.get(wallpaper.assetId);
+      if (key && this.storage) {
+        resolved = {
+          kind: 'image',
+          assetId: wallpaper.assetId,
+          url: await this.storage.signedGetUrl(key, WALLPAPER_URL_TTL_SECONDS),
+        };
+      }
+    } else if (wallpaper) {
+      resolved = wallpaper;
+    }
+    if (!resolved && !accent) return null;
+    return { wallpaper: resolved, accent: accent as ChatAppearanceDto['accent'] };
+  }
+
+  /** Your own look for one chat. Never visible to the other people in it. */
+  async setAppearance(
+    userId: string,
+    conversationId: string,
+    input: ChatAppearanceInput,
+  ): Promise<ConversationDto> {
+    const member = await this.requireMember(userId, conversationId);
+    const previous = storedAppearanceSchema.safeParse(member.appearance ?? {});
+    const oldImageId =
+      previous.success && previous.data.wallpaper?.kind === 'image'
+        ? previous.data.wallpaper.assetId
+        : null;
+
+    if (input.wallpaper?.kind === 'image') {
+      const asset = await this.prisma.mediaAsset.findFirst({
+        where: {
+          id: input.wallpaper.assetId,
+          ownerId: userId,
+          conversationId,
+          kind: 'IMAGE',
+          status: 'READY',
+          deletedAt: null,
+          attachments: { none: {} },
+        },
+        select: { id: true },
+      });
+      if (!asset) throw new AppError('VALIDATION_FAILED', 'Upload a picture for this chat first');
+    }
+    const empty = !input.wallpaper && !input.accent;
+    await this.prisma.conversationMember.update({
+      where: { conversationId_userId: { conversationId, userId } },
+      data: {
+        appearance: empty ? Prisma.DbNull : { wallpaper: input.wallpaper, accent: input.accent },
+      },
+    });
+
+    // A replaced or removed picture is no longer needed anywhere: free the storage.
+    const keepsOld = input.wallpaper?.kind === 'image' && input.wallpaper.assetId === oldImageId;
+    if (oldImageId && !keepsOld) {
+      const old = await this.prisma.mediaAsset.findUnique({ where: { id: oldImageId } });
+      if (old && old.ownerId === userId) {
+        await this.prisma.mediaAsset.update({
+          where: { id: old.id },
+          data: { status: 'DELETED', deletedAt: new Date() },
+        });
+        for (const key of [old.storageKey, old.thumbKey]) {
+          if (key) await this.storage?.delete(key).catch(() => undefined);
+        }
+      }
+    }
+    return this.get(userId, conversationId);
   }
 
   async list(userId: string, since?: Date): Promise<ConversationDto[]> {

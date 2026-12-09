@@ -179,3 +179,10 @@ Exceeding a limit → ack `{ ok:false, error:{ code:'RATE_LIMITED', retryable:tr
 - `CONTACT` (`contactUserId`), `POLL` (`poll { question, options[2..12], multiple }`) and `EVENT` (`calendarEvent { title, startsAt, place?, description? }`) are sent the same way; the server stores them in `metadata.contact | poll | calendarEvent`.
 - Votes and RSVPs: `PUT /messages/:id/response { values }` (poll: option ids; event: `GOING|MAYBE|NOT_GOING`; empty clears). The result arrives on everyone's devices as `message:updated` with `responses: [{ value, userIds }]`.
 - `GET /media/:id/url?download=1` returns a link signed with a "save as" header, so browsers actually save images and videos (the `download` attribute is ignored on cross-origin links).
+
+## 11. Personalisation (3d)
+
+- `PATCH /me/preferences` merges a partial settings object (accent, fontSize, density, reduceMotion, defaultWallpaper, enterToSend, linkPreviews, messageSounds, desktopNotifications, notificationPreview).
+- `PUT /conversations/:id/appearance { wallpaper, accent }` sets the caller's private look for one chat (`wallpaper`: `{kind:'preset',id}`, `{kind:'color',value}` or `{kind:'image',assetId}` from `POST /conversations/:id/attachments`). Replacing or clearing a picture deletes the old file. Other members never see it.
+- `avatarUrl` is an https link or `preset:pNN` for a built-in avatar; `PATCH /me/profile { avatarPreset }` replaces an uploaded photo.
+- With read receipts off, `receipt:update` carries `readSeq: 0` for that person and `lastReadSeq` is reported as 0 to others.

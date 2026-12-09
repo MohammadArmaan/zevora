@@ -129,9 +129,7 @@ export class MessagesService {
     const meta = (row.metadata ?? {}) as Record<string, unknown>;
 
     if (row.type === 'POLL') {
-      const poll = meta.poll as
-        | { options: Array<{ id: string }>; multiple: boolean }
-        | undefined;
+      const poll = meta.poll as { options: Array<{ id: string }>; multiple: boolean } | undefined;
       const valid = new Set(poll?.options.map((o) => o.id));
       if (!values.every((v) => valid.has(v)) || (!poll?.multiple && values.length > 1)) {
         throw new AppError('VALIDATION_FAILED', 'That is not a valid choice');
@@ -526,13 +524,23 @@ export class MessagesService {
     userId: string,
     deliveredSeq: bigint,
     readSeq: bigint,
+    shareRead: boolean,
   ) {
     this.hub.toConversation(conversationId, 'receipt:update', {
       conversationId,
       userId,
       deliveredSeq: Number(deliveredSeq),
-      readSeq: Number(readSeq),
+      // With read receipts off, others only ever learn that messages were delivered.
+      readSeq: shareRead ? Number(readSeq) : 0,
     });
+  }
+
+  private async sharesReadReceipts(userId: string): Promise<boolean> {
+    const profile = await this.prisma.userProfile.findUnique({
+      where: { userId },
+      select: { readReceiptsEnabled: true },
+    });
+    return profile?.readReceiptsEnabled !== false;
   }
 
   /** The device has received messages up to `upToSeq`. Never moves backwards, never past the end. */
@@ -549,7 +557,13 @@ export class MessagesService {
       where: { conversationId_userId: { conversationId, userId } },
       data: { lastDeliveredSeq: target },
     });
-    this.emitReceipt(conversationId, userId, target, member.lastReadSeq);
+    this.emitReceipt(
+      conversationId,
+      userId,
+      target,
+      member.lastReadSeq,
+      await this.sharesReadReceipts(userId),
+    );
   }
 
   /** A device just connected: everything waiting for it counts as delivered. */
@@ -565,8 +579,9 @@ export class MessagesService {
         AND m.left_at IS NULL
         AND m.last_delivered_seq < c.last_seq
       RETURNING m.conversation_id, c.last_seq, m.last_read_seq`;
+    const share = changed.length ? await this.sharesReadReceipts(userId) : true;
     for (const row of changed) {
-      this.emitReceipt(row.conversation_id, userId, row.last_seq, row.last_read_seq);
+      this.emitReceipt(row.conversation_id, userId, row.last_seq, row.last_read_seq, share);
     }
   }
 
@@ -596,7 +611,13 @@ export class MessagesService {
     });
     this.hub.toUser(userId, 'unread:changed', { conversationId, unreadCount });
     if (readUpTo > member.lastReadSeq || deliveredUpTo > member.lastDeliveredSeq) {
-      this.emitReceipt(conversationId, userId, deliveredUpTo, readUpTo);
+      this.emitReceipt(
+        conversationId,
+        userId,
+        deliveredUpTo,
+        readUpTo,
+        await this.sharesReadReceipts(userId),
+      );
     }
     return unreadCount;
   }
