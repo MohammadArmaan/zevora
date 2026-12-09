@@ -1,10 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
 import { latestLink } from './mailpit';
+import { clearRateLimits } from './rate-limits';
 
 const PASSWORD = 'correct horse battery staple';
 const unique = () => `e2e.${Date.now()}.${Math.floor(Math.random() * 1e4)}@example.com`;
 
 async function register(page: Page, email: string, name = 'Ada Lovelace') {
+  await clearRateLimits();
   await page.goto('/register');
   await page.getByLabel('Your name').fill(name);
   await page.getByLabel('Email').fill(email);
@@ -46,17 +48,17 @@ test('sign up → verify → sign in → onboarding → session survives reload 
   await verify(page, email);
   await login(page, email);
   await onboard(page, `ada_${Date.now() % 1e6}`);
-  await expect(page.getByRole('heading', { name: 'Hi, Ada' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Hey Ada/ })).toBeVisible();
 
   // The access token lives in memory only; a reload restores it from the httpOnly
   // refresh cookie through the Next.js proxy.
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Hi, Ada' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Hey Ada/ })).toBeVisible();
   expect(await page.evaluate(() => JSON.stringify(localStorage) + document.cookie)).not.toMatch(
     /eyJ/,
   );
 
-  await page.getByRole('button', { name: /Ada Lovelace/ }).click();
+  await page.getByRole('button', { name: 'Account menu' }).click();
   await page.getByRole('menuitem', { name: 'Sign out' }).click();
   await expect(page).toHaveURL(/\/login/);
   await page.goto('/app');

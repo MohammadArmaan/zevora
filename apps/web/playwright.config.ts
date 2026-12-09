@@ -35,6 +35,7 @@ export const e2eEnv = {
   S3_BUCKET_MEDIA: 'zevora-media',
   GOOGLE_REDIRECT_URI: `${WEB}/api/v1/auth/google/callback`,
   API_ORIGIN: API,
+  NEXT_PUBLIC_SOCKET_URL: API,
 };
 
 export default defineConfig({

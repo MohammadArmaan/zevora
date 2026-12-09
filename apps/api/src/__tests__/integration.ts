@@ -32,9 +32,11 @@ export interface TestContext {
   close: () => Promise<void>;
 }
 
-export async function createTestContext(options: { storage?: boolean } = {}): Promise<TestContext> {
+export async function createTestContext(
+  options: { storage?: boolean; env?: Record<string, string> } = {},
+): Promise<TestContext> {
   const { databaseUrl, redisUrl } = testUrls();
-  const env = makeTestEnv({ DATABASE_URL: databaseUrl, REDIS_URL: redisUrl });
+  const env = makeTestEnv({ DATABASE_URL: databaseUrl, REDIS_URL: redisUrl, ...options.env });
   const mailer = new FakeMailer();
   const storage = new FakeStorage();
   const google = new FakeGoogleClient();

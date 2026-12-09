@@ -1,0 +1,102 @@
+import type { ConversationDto, MessageDto } from '@zevora/contracts';
+
+const timeFmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
+const dateFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' });
+const longDateFmt = new Intl.DateTimeFormat(undefined, {
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+});
+
+const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+const DAY = 86_400_000;
+
+export const formatTime = (iso: string) => timeFmt.format(new Date(iso));
+
+/** Conversation list timestamp: time today, "Yesterday", weekday this week, else the date. */
+export function formatListTime(iso: string, now = new Date()): string {
+  const date = new Date(iso);
+  const diff = startOfDay(now) - startOfDay(date);
+  if (diff <= 0) return timeFmt.format(date);
+  if (diff === DAY) return 'Yesterday';
+  if (diff < 7 * DAY) return new Intl.DateTimeFormat(undefined, { weekday: 'short' }).format(date);
+  return dateFmt.format(date);
+}
+
+/** Day divider inside a thread. */
+export function formatDayLabel(iso: string, now = new Date()): string {
+  const date = new Date(iso);
+  const diff = startOfDay(now) - startOfDay(date);
+  if (diff <= 0) return 'Today';
+  if (diff === DAY) return 'Yesterday';
+  return longDateFmt.format(date);
+}
+
+export const isSameDay = (a: string, b: string) =>
+  startOfDay(new Date(a)) === startOfDay(new Date(b));
+
+export function formatLastSeen(iso: string | undefined, now = new Date()): string {
+  if (!iso) return 'offline';
+  const date = new Date(iso);
+  const diff = startOfDay(now) - startOfDay(date);
+  if (diff <= 0) return `last seen today at ${timeFmt.format(date)}`;
+  if (diff === DAY) return `last seen yesterday at ${timeFmt.format(date)}`;
+  return `last seen ${dateFmt.format(date)}`;
+}
+
+export function titleOf(conversation: ConversationDto): string {
+  if (conversation.type === 'DIRECT') return conversation.peer?.displayName ?? 'Zevora user';
+  return conversation.title ?? 'Group';
+}
+
+/** One-line preview for the conversation list. */
+export function previewOf(conversation: ConversationDto, meId: string | undefined): string {
+  const last = conversation.lastMessage;
+  if (!last) return conversation.type === 'DIRECT' ? 'Say hello 👋' : 'No messages yet';
+  return describeMessage(last, conversation, meId);
+}
+
+export function describeMessage(
+  message: MessageDto,
+  conversation: ConversationDto,
+  meId: string | undefined,
+): string {
+  if (message.type === 'SYSTEM') return systemText(message, conversation, meId);
+  if (message.deletedForEveryone) return 'This message was deleted';
+  const body = message.body ?? '';
+  if (message.senderId === meId) return `You: ${body}`;
+  if (conversation.type !== 'DIRECT') {
+    const sender = conversation.members.find((m) => m.user.id === message.senderId)?.user;
+    return `${sender?.displayName.split(' ')[0] ?? 'Someone'}: ${body}`;
+  }
+  return body;
+}
+
+export function systemText(
+  message: MessageDto,
+  conversation: ConversationDto,
+  meId: string | undefined,
+): string {
+  const event = message.metadata.event;
+  const actorId =
+    typeof message.metadata.actorId === 'string' ? message.metadata.actorId : undefined;
+  const actor =
+    actorId === meId
+      ? 'You'
+      : (conversation.members.find((m) => m.user.id === actorId)?.user.displayName ?? 'Someone');
+  if (event === 'GROUP_CREATED') return `${actor} created this group`;
+  return 'Conversation updated';
+}
+
+/** Stable gradient per person so avatars are recognisable at a glance. */
+export function avatarGradient(seed: string): string {
+  let hash = 0;
+  for (let i = 0; i < seed.length; i++) hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
+  const palette = [
+    'from-brand-violet to-brand-red',
+    'from-brand-red to-brand-orange',
+    'from-brand-orange to-brand-violet',
+    'from-brand-violet to-brand-orange',
+  ];
+  return palette[hash % palette.length]!;
+}

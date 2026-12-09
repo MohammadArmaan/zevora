@@ -5,12 +5,14 @@ import {
   type MeDto,
   type UpdateProfileInput,
   type UpdateSettingsInput,
+  type UserSummary,
   type UsernameAvailability,
 } from '@zevora/contracts';
 import type { Logger } from '../../infra/logger.js';
 import type { ObjectStorage } from '../../infra/storage.js';
 import { AppError } from '../../lib/app-error.js';
 import type { AuditService } from '../audit/audit.service.js';
+import { toUserSummary, userSummaryInclude } from '../chat/mappers.js';
 import { processAvatar } from './avatar.js';
 import { googleAvatarUrl, type ImageFetcher } from './remote-image.js';
 
@@ -31,6 +33,18 @@ export class UsersService {
   private async avatarUrl(storageKey: string | undefined): Promise<string | null> {
     if (!storageKey || !this.storage) return null;
     return this.storage.signedGetUrl(storageKey, AVATAR_URL_TTL_SECONDS);
+  }
+
+  /**
+   * Exact username lookup (no prefix or fuzzy search), so the directory can't be browsed.
+   * Only people who have finished onboarding and are active are findable.
+   */
+  async findByUsername(requesterId: string, username: string): Promise<UserSummary[]> {
+    const user = await this.prisma.user.findFirst({
+      where: { username, status: 'ACTIVE', id: { not: requesterId } },
+      include: userSummaryInclude,
+    });
+    return user ? [await toUserSummary(user, this.storage)] : [];
   }
 
   async getMe(userId: string): Promise<MeDto> {
