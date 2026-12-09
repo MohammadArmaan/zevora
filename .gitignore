@@ -21,3 +21,4 @@ packages/db/src/generated/
 .DS_Store
 *.log
 .vercel
+.next-e2e/

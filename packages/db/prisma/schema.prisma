@@ -107,6 +107,8 @@ model User {
   conversationsCreated Conversation[]       @relation("ConversationCreator")
   memberships          ConversationMember[]
   messagesSent         Message[]
+  reactions            MessageReaction[]
+  hiddenMessages       MessageHidden[]
 
   @@map("users")
 }
@@ -311,6 +313,8 @@ model Message {
   editedAt           DateTime?   @map("edited_at") @db.Timestamptz(3)
   deletedAt          DateTime?   @map("deleted_at") @db.Timestamptz(3)
   deletedForEveryone Boolean     @default(false) @map("deleted_for_everyone")
+  /// Set when this message was forwarded from another conversation.
+  forwarded          Boolean     @default(false)
   createdAt          DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -318,9 +322,40 @@ model Message {
   sender       User?        @relation(fields: [senderId], references: [id], onDelete: SetNull)
   replyTo      Message?     @relation("MessageReplies", fields: [replyToMessageId], references: [id], onDelete: SetNull)
   replies      Message[]    @relation("MessageReplies")
+  reactions    MessageReaction[]
+  hiddenFor    MessageHidden[]
 
   @@unique([conversationId, seq])
   @@unique([senderId, clientMessageId])
   @@index([conversationId, createdAt(sort: Desc)])
   @@map("messages")
+}
+
+/// One reaction per person per message (changing it replaces the emoji).
+model MessageReaction {
+  messageId String   @map("message_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  emoji     String   @db.VarChar(32)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([messageId, userId])
+  @@index([messageId])
+  @@map("message_reactions")
+}
+
+/// "Delete for me": hides a message from one person's history only.
+model MessageHidden {
+  messageId String   @map("message_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  hiddenAt  DateTime @default(now()) @map("hidden_at") @db.Timestamptz(3)
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([messageId, userId])
+  @@index([userId])
+  @@map("message_hidden")
 }

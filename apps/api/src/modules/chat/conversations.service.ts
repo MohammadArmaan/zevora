@@ -5,7 +5,7 @@ import type { Logger } from '../../infra/logger.js';
 import type { ObjectStorage } from '../../infra/storage.js';
 import { AppError } from '../../lib/app-error.js';
 import type { RealtimeHub } from '../realtime/hub.js';
-import { toMessageDto, toUserSummary, userSummaryInclude } from './mappers.js';
+import { messageInclude, toMessageDto, toUserSummary, userSummaryInclude } from './mappers.js';
 
 const LIST_LIMIT = 200;
 
@@ -54,6 +54,7 @@ export class ConversationsService {
           .filter((c) => c.lastSeq > 0n)
           .map((c) => ({ conversationId: c.id, seq: c.lastSeq })),
       },
+      include: messageInclude,
     });
     const lastByConversation = new Map(lastMessages.map((m) => [m.conversationId, m]));
 
@@ -65,6 +66,8 @@ export class ConversationsService {
           conversation.members.map(async (m) => ({
             user: await toUserSummary(m.user, this.storage),
             role: m.role,
+            lastDeliveredSeq: Number(m.lastDeliveredSeq),
+            lastReadSeq: Number(m.lastReadSeq),
           })),
         );
         const peer: UserSummary | null =

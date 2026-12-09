@@ -31,7 +31,7 @@ Register/login/logout, argon2id, JWT + rotating refresh with reuse detection, em
 
 ## Stage 3 — Realtime messaging (largest stage; split into 3a–3c)
 
-**Status: 3a implemented (awaiting review). 3b and 3c not started.**
+**Status: 3a committed. 3b implemented (reactions, replies, edit/delete, forward, mentions, emoji, receipts), awaiting review. Next: 3c media, 3d personalisation/settings, then status + channels (Stage 4) and calls (Stage 5).**
 
 3a delivered: Socket.IO gateway with handshake auth and token refresh; presence (multi-device, privacy-aware); DM and group conversations; send with per-conversation `seq` and idempotency; history pagination; gap sync; chat UI (list, thread, composer); UI redesign (violet → red → orange glass theme, light/dark) and a GSAP landing page. Typing and basic read/unread were pulled forward from 3b. Tests: 135 API tests (`TEST_INTEGRATION=1`), 7 Playwright flows including a two-browser chat.
 

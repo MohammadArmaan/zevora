@@ -12,6 +12,8 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   poweredByHeader: false,
+  // e2e uses its own build dir so it can run next to a dev server (Next locks one dir per server).
+  distDir: process.env.NEXT_DIST_DIR ?? '.next',
   devIndicators: { position: 'top-right' },
   transpilePackages: ['@zevora/contracts'],
   turbopack: {

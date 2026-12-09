@@ -6,12 +6,16 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { endSessionLocally, refreshSession } from '@/lib/auth/session';
 import { useAuthStore } from '@/stores/auth-store';
 import { useChatStore } from '@/stores/chat-store';
+import { confirmDelivered } from './actions';
 import { fetchSync } from './api';
 import {
   applyMessageToList,
+  applyReceipt,
   insertMessage,
   keys,
   patchConversation,
+  removeMessage,
+  replaceMessage,
   upsertConversation,
 } from './cache';
 import { liveSocket } from './live';
@@ -122,7 +126,14 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         void queryClient.invalidateQueries({ queryKey: keys.conversations });
       }
       useChatStore.getState().removePending(message.clientMessageId);
+      // Arrived on this device: let the sender's ticks turn grey.
+      confirmDelivered(message.conversationId, message.seq);
     });
+    socket.on('message:updated', ({ message }) => replaceMessage(queryClient, message));
+    socket.on('message:removed', ({ conversationId, messageId }) =>
+      removeMessage(queryClient, conversationId, messageId),
+    );
+    socket.on('receipt:update', (receipt) => applyReceipt(queryClient, receipt));
     socket.on('conversation:joined', ({ conversation }) => {
       upsertConversation(queryClient, conversation);
       subscribePresence();

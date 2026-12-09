@@ -92,11 +92,14 @@ export function systemText(
 export function avatarGradient(seed: string): string {
   let hash = 0;
   for (let i = 0; i < seed.length; i++) hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
+  // Muted, distinct hues so people are recognisable without the avatars shouting.
   const palette = [
-    'from-brand-violet to-brand-red',
-    'from-brand-red to-brand-orange',
-    'from-brand-orange to-brand-violet',
-    'from-brand-violet to-brand-orange',
+    'from-[oklch(0.52_0.2_264)] to-[oklch(0.62_0.15_245)]',
+    'from-[oklch(0.5_0.14_200)] to-[oklch(0.62_0.12_180)]',
+    'from-[oklch(0.5_0.16_295)] to-[oklch(0.6_0.14_275)]',
+    'from-[oklch(0.5_0.13_160)] to-[oklch(0.62_0.12_140)]',
+    'from-[oklch(0.5_0.18_20)] to-[oklch(0.6_0.15_35)]',
+    'from-[oklch(0.45_0.06_255)] to-[oklch(0.58_0.05_240)]',
   ];
   return palette[hash % palette.length]!;
 }

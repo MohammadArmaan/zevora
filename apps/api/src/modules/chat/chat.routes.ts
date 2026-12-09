@@ -1,5 +1,9 @@
 import {
   createDirectInputSchema,
+  deleteMessageInputSchema,
+  editMessageInputSchema,
+  forwardInputSchema,
+  reactInputSchema,
   createGroupInputSchema,
   idSchema,
   listMessagesQuerySchema,
@@ -37,7 +41,7 @@ export function chatRouter({
   requireAuth,
 }: ChatRouteDeps): Router {
   const router = Router();
-  router.use(['/conversations', '/sync', '/users/search'], requireAuth);
+  router.use(['/conversations', '/messages', '/sync', '/users/search'], requireAuth);
 
   router.get(
     '/users/search',
@@ -102,6 +106,45 @@ export function chatRouter({
     const { upToSeq } = parse(markReadInputSchema.omit({ conversationId: true }), req.body);
     res.json({ unreadCount: await messages.markRead(authOf(req).userId, conversationId, upToSeq) });
   });
+
+  const mutate = rateLimit(limiter, RULES.messageMutate, (req) => authOf(req).userId);
+
+  router.patch('/messages/:id', mutate, async (req, res) => {
+    const { body } = parse(editMessageInputSchema.omit({ messageId: true }), req.body);
+    res.json({
+      message: await messages.edit(authOf(req).userId, { messageId: idParam(req.params.id), body }),
+    });
+  });
+
+  router.delete('/messages/:id', mutate, async (req, res) => {
+    const { scope } = parse(deleteMessageInputSchema.omit({ messageId: true }), req.query);
+    await messages.remove(authOf(req).userId, { messageId: idParam(req.params.id), scope });
+    res.status(204).end();
+  });
+
+  router.put('/messages/:id/reaction', mutate, async (req, res) => {
+    const { emoji } = parse(reactInputSchema.omit({ messageId: true }), req.body);
+    res.json({
+      message: await messages.react(authOf(req).userId, {
+        messageId: idParam(req.params.id),
+        emoji,
+      }),
+    });
+  });
+
+  router.post(
+    '/messages/:id/forward',
+    rateLimit(limiter, RULES.messageForward, (req) => authOf(req).userId),
+    async (req, res) => {
+      const { conversationIds } = parse(forwardInputSchema.omit({ messageId: true }), req.body);
+      res.status(201).json({
+        messages: await messages.forward(authOf(req).userId, {
+          messageId: idParam(req.params.id),
+          conversationIds,
+        }),
+      });
+    },
+  );
 
   /** Reconnect recovery: conversations that changed since the client last synced. */
   router.get('/sync', async (req, res) => {

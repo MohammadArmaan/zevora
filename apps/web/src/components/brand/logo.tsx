@@ -7,9 +7,9 @@ export function LogoMark({ className }: { className?: string }) {
     <svg viewBox="0 0 32 32" className={cn('size-8', className)} aria-hidden>
       <defs>
         <linearGradient id="zv-mark" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="var(--brand-violet)" />
-          <stop offset="0.6" stopColor="var(--brand-red)" />
-          <stop offset="1" stopColor="var(--brand-orange)" />
+          <stop offset="0" stopColor="var(--brand-a)" />
+          <stop offset="0.6" stopColor="var(--brand-b)" />
+          <stop offset="1" stopColor="var(--brand-c)" />
         </linearGradient>
       </defs>
       <path

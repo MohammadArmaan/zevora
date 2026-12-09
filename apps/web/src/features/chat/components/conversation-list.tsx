@@ -85,7 +85,7 @@ function ConversationItem({
             )}
           </p>
           {unread > 0 ? (
-            <span className="grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-brand px-1.5 text-[11px] font-bold text-white shadow-md shadow-brand-red/30">
+            <span className="grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-brand px-1.5 text-[11px] font-bold text-white shadow-md shadow-brand-b/30">
               {unread > 99 ? '99+' : unread}
             </span>
           ) : null}

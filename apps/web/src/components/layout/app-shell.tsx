@@ -62,7 +62,7 @@ function RailNav({ totalUnread }: { totalUnread: number }) {
             aria-current={active ? 'page' : undefined}
             className={cn(
               'relative grid size-12 place-items-center rounded-2xl text-muted-foreground transition-all hover:text-foreground',
-              active ? 'bg-brand text-white shadow-lg shadow-brand-red/30' : 'hover:bg-accent/60',
+              active ? 'bg-brand text-white shadow-lg shadow-brand-b/30' : 'hover:bg-accent/60',
             )}
           >
             <Icon className="size-5" aria-hidden />

@@ -1,7 +1,11 @@
 import type { Server as HttpServer } from 'node:http';
 import {
+  deleteMessageInputSchema,
+  editMessageInputSchema,
+  forwardInputSchema,
   idSchema,
   markReadInputSchema,
+  reactInputSchema,
   presenceSubscribeInputSchema,
   sendMessageInputSchema,
   type ClientToServerEvents,
@@ -218,6 +222,48 @@ export function attachGateway(httpServer: HttpServer, deps: GatewayDeps): Gatewa
       }),
     );
 
+    socket.on(
+      'message:delivered',
+      defineHandler(markReadInputSchema, logger, async ({ conversationId, upToSeq }) => {
+        await enforce(RULES.markRead, userId);
+        await messages.markDelivered(userId, conversationId, upToSeq);
+        return {};
+      }),
+    );
+
+    socket.on(
+      'message:edit',
+      defineHandler(editMessageInputSchema, logger, async (input) => {
+        await enforce(RULES.messageMutate, userId);
+        return { message: await messages.edit(userId, input) };
+      }),
+    );
+
+    socket.on(
+      'message:delete',
+      defineHandler(deleteMessageInputSchema, logger, async (input) => {
+        await enforce(RULES.messageMutate, userId);
+        await messages.remove(userId, input);
+        return {};
+      }),
+    );
+
+    socket.on(
+      'message:react',
+      defineHandler(reactInputSchema, logger, async (input) => {
+        await enforce(RULES.messageMutate, userId);
+        return { message: await messages.react(userId, input) };
+      }),
+    );
+
+    socket.on(
+      'message:forward',
+      defineHandler(forwardInputSchema, logger, async (input) => {
+        await enforce(RULES.messageForward, userId);
+        return { messages: await messages.forward(userId, input) };
+      }),
+    );
+
     const typing = (isTyping: boolean) => (raw: unknown) => {
       const parsed = z.object({ conversationId: idSchema }).safeParse(raw);
       if (!parsed.success) return;
@@ -287,6 +333,8 @@ export function attachGateway(httpServer: HttpServer, deps: GatewayDeps): Gatewa
         await socket.join(conversationIds.map(rooms.conversation));
         const change = await presence.set(userId, socket.id, state);
         await broadcastPresence(userId, change.before, change.after);
+        // Everything that was waiting for this device now counts as delivered (grey double tick).
+        await messages.markAllDelivered(userId);
         socket.emit('session:ready', {
           userId,
           serverTime: new Date().toISOString(),

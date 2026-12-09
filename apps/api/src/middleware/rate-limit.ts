@@ -46,4 +46,6 @@ export const RULES = {
   messageSendConversation: { name: 'msg-send-conv', limit: 5, windowMs: 1_000 },
   presenceSubscribe: { name: 'presence-sub', limit: 10, windowMs: 60_000 },
   markRead: { name: 'mark-read', limit: 60, windowMs: 10_000 },
+  messageMutate: { name: 'msg-mutate', limit: 30, windowMs: 10_000 },
+  messageForward: { name: 'msg-forward', limit: 10, windowMs: 60_000 },
 } satisfies Record<string, RateLimitRule>;

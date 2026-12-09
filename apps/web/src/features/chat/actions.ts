@@ -4,7 +4,14 @@ import { z } from 'zod';
 import { api } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/errors';
 import { useChatStore, type PendingMessage } from '@/stores/chat-store';
-import { applyMessageToList, insertMessage, keys, patchConversation } from './cache';
+import {
+  applyMessageToList,
+  insertMessage,
+  keys,
+  patchConversation,
+  removeMessage,
+  replaceMessage,
+} from './cache';
 import { liveSocket } from './live';
 import { emitWithAck } from './socket';
 
@@ -23,6 +30,7 @@ async function transmit(pending: PendingMessage): Promise<MessageDto> {
     type: 'TEXT',
     body: pending.body,
     ...(pending.replyToMessageId ? { replyToMessageId: pending.replyToMessageId } : {}),
+    ...(pending.mentions?.length ? { mentions: pending.mentions } : {}),
   };
   const socket = liveSocket.connected();
   if (socket) {
@@ -43,7 +51,12 @@ async function transmit(pending: PendingMessage): Promise<MessageDto> {
   const { body, clientMessageId, replyToMessageId } = pending;
   const result = await api(`/conversations/${pending.conversationId}/messages`, {
     method: 'POST',
-    body: { clientMessageId, body, ...(replyToMessageId ? { replyToMessageId } : {}) },
+    body: {
+      clientMessageId,
+      body,
+      ...(replyToMessageId ? { replyToMessageId } : {}),
+      ...(pending.mentions?.length ? { mentions: pending.mentions } : {}),
+    },
     schema: sendResultSchema,
   });
   return result.message;
@@ -57,7 +70,7 @@ export async function sendMessage(
   queryClient: QueryClient,
   conversationId: string,
   body: string,
-  options: { clientMessageId?: string; replyToMessageId?: string } = {},
+  options: { clientMessageId?: string; replyToMessageId?: string; mentions?: string[] } = {},
 ): Promise<void> {
   const store = useChatStore.getState();
   const pending: PendingMessage = {
@@ -67,6 +80,7 @@ export async function sendMessage(
     createdAt: new Date().toISOString(),
     status: 'sending',
     replyToMessageId: options.replyToMessageId,
+    mentions: options.mentions,
   };
   if (!pending.body) return;
   store.addPending(pending);
@@ -89,6 +103,7 @@ export function retryMessage(queryClient: QueryClient, pending: PendingMessage) 
   return sendMessage(queryClient, pending.conversationId, pending.body, {
     clientMessageId: pending.clientMessageId,
     ...(pending.replyToMessageId ? { replyToMessageId: pending.replyToMessageId } : {}),
+    ...(pending.mentions?.length ? { mentions: pending.mentions } : {}),
   });
 }
 
@@ -121,4 +136,57 @@ export async function markRead(
 
 export function sendTyping(conversationId: string, isTyping: boolean) {
   liveSocket.connected()?.emit(isTyping ? 'typing:start' : 'typing:stop', { conversationId });
+}
+
+// ── Message actions (REST; the server then broadcasts the change to everyone's devices) ──────
+
+const messageResultSchema = z.object({ message: messageDtoSchema });
+
+export async function editMessage(queryClient: QueryClient, messageId: string, body: string) {
+  const { message } = await api(`/messages/${messageId}`, {
+    method: 'PATCH',
+    body: { body },
+    schema: messageResultSchema,
+  });
+  replaceMessage(queryClient, message);
+  return message;
+}
+
+export async function deleteMessage(
+  queryClient: QueryClient,
+  message: MessageDto,
+  scope: 'me' | 'everyone',
+) {
+  await api(`/messages/${message.id}?scope=${scope}`, { method: 'DELETE' });
+  if (scope === 'me') removeMessage(queryClient, message.conversationId, message.id);
+  // "For everyone" arrives as a tombstone over the socket, which replaces it in the cache.
+}
+
+/** `emoji: null` clears your reaction. Re-picking your current emoji toggles it off. */
+export async function reactToMessage(
+  queryClient: QueryClient,
+  message: MessageDto,
+  emoji: string | null,
+) {
+  const result = await api(`/messages/${message.id}/reaction`, {
+    method: 'PUT',
+    body: { emoji },
+    schema: messageResultSchema,
+  });
+  replaceMessage(queryClient, result.message);
+}
+
+export async function forwardMessage(messageId: string, conversationIds: string[]) {
+  const result = await api(`/messages/${messageId}/forward`, {
+    method: 'POST',
+    body: { conversationIds },
+    schema: z.object({ messages: z.array(messageDtoSchema) }),
+  });
+  return result.messages;
+}
+
+/** Tells the server this device has received messages (the grey double tick for the sender). */
+export function confirmDelivered(conversationId: string, upToSeq: number) {
+  const socket = liveSocket.connected();
+  if (socket) void emitWithAck(socket, 'message:delivered', { conversationId, upToSeq });
 }

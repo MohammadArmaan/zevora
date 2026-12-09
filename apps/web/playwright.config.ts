@@ -36,6 +36,7 @@ export const e2eEnv = {
   GOOGLE_REDIRECT_URI: `${WEB}/api/v1/auth/google/callback`,
   API_ORIGIN: API,
   NEXT_PUBLIC_SOCKET_URL: API,
+  NEXT_DIST_DIR: '.next-e2e',
 };
 
 export default defineConfig({
