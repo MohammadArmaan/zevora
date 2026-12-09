@@ -1,12 +1,55 @@
-import type { MessageDto, PresenceState } from '@zevora/contracts';
+import type {
+  AttachmentKind,
+  EventInfo,
+  Location,
+  MessageDto,
+  PresenceState,
+} from '@zevora/contracts';
 import { create } from 'zustand';
 
 export type ConnectionStatus = 'connecting' | 'online' | 'offline';
 
+/** A file the user picked, kept until the server confirms the message that carries it. */
+export interface PendingFile {
+  key: string;
+  file: File;
+  kind: AttachmentKind;
+  /** Object URL for an instant local preview (images and video only). */
+  previewUrl: string | null;
+  durationMs?: number | undefined;
+  voice?: boolean | undefined;
+  /** Set once uploaded, so a retry never uploads the same file twice. */
+  assetId?: string | undefined;
+}
+
+export type SendType =
+  | 'TEXT'
+  | 'IMAGE'
+  | 'VIDEO'
+  | 'AUDIO'
+  | 'DOCUMENT'
+  | 'VOICE_NOTE'
+  | 'LOCATION'
+  | 'CONTACT'
+  | 'POLL'
+  | 'EVENT';
+
+export interface RichPayload {
+  contactUserId?: string;
+  poll?: { question: string; options: string[]; multiple: boolean };
+  calendarEvent?: EventInfo;
+}
+
 export interface PendingMessage {
   clientMessageId: string;
   conversationId: string;
+  type: SendType;
+  /** Text, or the caption for media (may be empty). */
   body: string;
+  files?: PendingFile[] | undefined;
+  location?: Location | undefined;
+  /** Contact, poll and event messages carry their own payload. */
+  rich?: RichPayload | undefined;
   createdAt: string;
   status: 'sending' | 'failed';
   replyToMessageId?: string | undefined;

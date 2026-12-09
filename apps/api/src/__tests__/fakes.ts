@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Mailer, MailMessage } from '../infra/mailer.js';
+import type { LinkFetcher } from '../modules/chat/link-preview.js';
 import type { ObjectStorage } from '../infra/storage.js';
 import type { GoogleIdentity, GoogleOAuthClient } from '../modules/auth/google.client.js';
 import type { ImageFetcher, RemoteImage } from '../modules/users/remote-image.js';
@@ -40,8 +41,15 @@ export class FakeStorage implements ObjectStorage {
     this.objects.delete(key);
     return Promise.resolve();
   }
-  signedGetUrl(key: string, expiresInSeconds: number): Promise<string> {
-    return Promise.resolve(`https://storage.test/${key}?expires=${expiresInSeconds}`);
+  signedGetUrl(
+    key: string,
+    expiresInSeconds: number,
+    options: { downloadName?: string } = {},
+  ): Promise<string> {
+    const download = options.downloadName
+      ? `&download=${encodeURIComponent(options.downloadName)}`
+      : '';
+    return Promise.resolve(`https://storage.test/${key}?expires=${expiresInSeconds}${download}`);
   }
 }
 
@@ -100,5 +108,21 @@ export class FakeImageFetcher implements ImageFetcher {
   fetch(url: URL): Promise<RemoteImage> {
     this.requested.push(url.toString());
     return this.image instanceof Error ? Promise.reject(this.image) : Promise.resolve(this.image);
+  }
+}
+
+/** Test double for the link-preview fetcher: no network, scripted pages and images. */
+export class FakeLinkFetcher implements LinkFetcher {
+  readonly pagesRequested: string[] = [];
+  pages = new Map<string, string>();
+  images = new Map<string, Buffer>();
+
+  fetchPage(url: URL) {
+    this.pagesRequested.push(url.href);
+    const html = this.pages.get(url.href);
+    return Promise.resolve(html === undefined ? null : { finalUrl: url, html });
+  }
+  fetchImage(url: URL) {
+    return Promise.resolve(this.images.get(url.href) ?? null);
   }
 }

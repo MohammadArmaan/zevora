@@ -6,7 +6,16 @@ import {
   MESSAGE_EDIT_WINDOW_MS,
   type MessageDto,
 } from '@zevora/contracts';
-import { ChevronDown, Copy, Forward, Pencil, Reply, SmilePlus, Trash2 } from 'lucide-react';
+import {
+  ChevronDown,
+  Copy,
+  Download,
+  Forward,
+  Pencil,
+  Reply,
+  SmilePlus,
+  Trash2,
+} from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -30,6 +39,7 @@ import { errorMessage } from '@/lib/api/errors';
 import { cn } from '@/lib/utils';
 import { deleteMessage, reactToMessage } from '../actions';
 import { EmojiPicker } from './emoji-picker';
+import { saveAttachment } from './message-media';
 
 const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 
@@ -154,6 +164,13 @@ export function MessageActions({
               }}
             >
               <Copy /> Copy
+            </DropdownMenuItem>
+          ) : null}
+          {message.attachments.length > 0 ? (
+            <DropdownMenuItem
+              onSelect={() => message.attachments.forEach((a) => saveAttachment(a))}
+            >
+              <Download /> Download
             </DropdownMenuItem>
           ) : null}
           <DropdownMenuItem onSelect={() => handlers.onForward(message)}>

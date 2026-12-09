@@ -1,12 +1,35 @@
 'use client';
 
 import { useQueryClient } from '@tanstack/react-query';
-import type { ConversationDto, MessageDto } from '@zevora/contracts';
-import { AlertCircle, Ban, Check, CheckCheck, Forward, RotateCw, X } from 'lucide-react';
+import {
+  contactSchema,
+  eventInputSchema,
+  locationSchema,
+  pollSchema,
+  type ConversationDto,
+  type Location,
+  type MessageDto,
+} from '@zevora/contracts';
+import {
+  AlertCircle,
+  Ban,
+  Check,
+  CheckCheck,
+  FileText,
+  Forward,
+  MapPin,
+  Mic,
+  RotateCw,
+  X,
+} from 'lucide-react';
 import { reactToMessage } from '../actions';
 import { cn } from '@/lib/utils';
-import { formatTime, systemText } from '../format';
+import { formatBytes } from '../media';
+import type { PendingMessage } from '@/stores/chat-store';
+import { formatTime, previewText, systemText } from '../format';
 import { MessageActions, type MessageActionHandlers } from './message-actions';
+import { ContactCardView, EventCardView, PollCardView } from './rich-cards';
+import { AudioPlayer, DocumentCard, LinkCard, LocationCard, MediaGrid } from './message-media';
 import { MessageText } from './message-text';
 
 export type ReceiptState = 'sent' | 'delivered' | 'read';
@@ -86,9 +109,81 @@ function QuotedReply({
         {author}
       </span>
       <span className={cn('line-clamp-2', mine ? 'text-white/85' : 'text-muted-foreground')}>
-        {reply.deletedForEveryone ? 'This message was deleted' : (reply.body ?? 'Message')}
+        {reply.deletedForEveryone ? 'This message was deleted' : previewText(reply) || 'Message'}
       </span>
     </button>
+  );
+}
+
+function locationOf(message: MessageDto): Location | null {
+  const parsed = locationSchema.safeParse(message.metadata.location);
+  return parsed.success ? parsed.data : null;
+}
+
+/** The files, map and text of a message. Shared shape between sent and pending would be nicer, but pending bubbles hold local blobs. */
+function MessageContent({
+  message,
+  conversation,
+  mine,
+  meId,
+}: {
+  message: MessageDto;
+  conversation: ConversationDto;
+  mine: boolean;
+  meId: string;
+}) {
+  const visual = message.attachments.filter((a) => a.kind === 'IMAGE' || a.kind === 'VIDEO');
+  const documents = message.attachments.filter((a) => a.kind === 'DOCUMENT');
+  const audio = message.attachments.filter((a) => a.kind === 'AUDIO');
+  const location = message.type === 'LOCATION' ? locationOf(message) : null;
+  const caption = message.body?.trim();
+  const contact =
+    message.type === 'CONTACT' ? contactSchema.safeParse(message.metadata.contact) : null;
+  const poll = message.type === 'POLL' ? pollSchema.safeParse(message.metadata.poll) : null;
+  const event =
+    message.type === 'EVENT' ? eventInputSchema.safeParse(message.metadata.calendarEvent) : null;
+  return (
+    <>
+      {contact?.success ? (
+        <div className="mb-1">
+          <ContactCardView contact={contact.data} mine={mine} meId={meId} />
+        </div>
+      ) : null}
+      {poll?.success ? (
+        <PollCardView message={message} poll={poll.data} mine={mine} meId={meId} />
+      ) : null}
+      {event?.success ? (
+        <EventCardView message={message} event={event.data} mine={mine} meId={meId} />
+      ) : null}
+      {visual.length ? (
+        <div className={cn(caption ? 'mb-1.5' : 'mb-0.5')}>
+          <MediaGrid items={visual} />
+        </div>
+      ) : null}
+      {documents.map((a) => (
+        <div key={a.id} className="mb-1">
+          <DocumentCard attachment={a} mine={mine} />
+        </div>
+      ))}
+      {audio.map((a) => (
+        <div key={a.id} className="mb-1 py-0.5">
+          <AudioPlayer attachment={a} mine={mine} voice={message.type === 'VOICE_NOTE'} />
+        </div>
+      ))}
+      {location ? (
+        <div className="mb-1">
+          <LocationCard location={location} mine={mine} />
+        </div>
+      ) : null}
+      {caption || message.type === 'TEXT' ? (
+        <MessageText
+          body={message.body ?? ''}
+          members={conversation.members.map((m) => m.user)}
+          mine={mine}
+        />
+      ) : null}
+      {message.linkPreview ? <LinkCard preview={message.linkPreview} mine={mine} /> : null}
+    </>
   );
 }
 
@@ -167,11 +262,7 @@ export function MessageBubble({
               <Ban className="size-3.5" /> This message was deleted
             </span>
           ) : (
-            <MessageText
-              body={message.body ?? ''}
-              members={conversation.members.map((m) => m.user)}
-              mine={mine}
-            />
+            <MessageContent message={message} conversation={conversation} mine={mine} meId={meId} />
           )}
           <span
             className={cn(
@@ -223,20 +314,19 @@ export function MessageBubble({
 }
 
 export function PendingBubble({
-  body,
-  createdAt,
-  status,
+  pending,
   startsRun,
   onRetry,
   onDiscard,
 }: {
-  body: string;
-  createdAt: string;
-  status: 'sending' | 'failed';
+  pending: PendingMessage;
   startsRun: boolean;
   onRetry: () => void;
   onDiscard: () => void;
 }) {
+  const { body, createdAt, status, files = [], location } = pending;
+  const visual = files.filter((f) => f.previewUrl);
+  const others = files.filter((f) => !f.previewUrl);
   return (
     <div className={cn('flex flex-col items-end', startsRun ? 'mt-3' : 'mt-0.5')}>
       <div
@@ -246,12 +336,67 @@ export function PendingBubble({
           status === 'failed' && 'ring-2 ring-destructive',
         )}
       >
+        {visual.length ? (
+          <div
+            className={cn(
+              'mb-1.5 grid w-80 max-w-full gap-0.5 overflow-hidden rounded-xl',
+              visual.length > 1 && 'grid-cols-2',
+            )}
+          >
+            {visual.slice(0, 4).map((f) =>
+              f.kind === 'VIDEO' ? (
+                <video
+                  key={f.key}
+                  src={f.previewUrl!}
+                  muted
+                  className={cn('w-full object-cover', visual.length > 1 && 'aspect-square')}
+                />
+              ) : (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  key={f.key}
+                  src={f.previewUrl!}
+                  alt=""
+                  className={cn('w-full object-cover', visual.length > 1 && 'aspect-square')}
+                />
+              ),
+            )}
+          </div>
+        ) : null}
+        {others.map((f) => (
+          <div
+            key={f.key}
+            className="mb-1 flex items-center gap-2 rounded-lg bg-white/15 p-2 text-sm"
+          >
+            {f.kind === 'AUDIO' ? <Mic className="size-4" /> : <FileText className="size-4" />}
+            <span className="truncate">{f.voice ? 'Voice message' : f.file.name}</span>
+            <span className="ml-auto text-xs text-white/70">{formatBytes(f.file.size)}</span>
+          </div>
+        ))}
+        {location ? (
+          <div className="mb-1 flex items-center gap-2 rounded-lg bg-white/15 p-2 text-sm">
+            <MapPin className="size-4" /> Location
+          </div>
+        ) : null}
+        {pending.rich ? (
+          <span className="mb-1 block text-sm">
+            {pending.type === 'POLL'
+              ? `📊 ${pending.rich.poll?.question ?? ''}`
+              : pending.type === 'EVENT'
+                ? `📅 ${pending.rich.calendarEvent?.title ?? ''}`
+                : '👤 Contact'}
+          </span>
+        ) : null}
         {body}
         <time
           dateTime={createdAt}
           className="ml-2 inline-block translate-y-1 text-[10px] text-white/70"
         >
-          {status === 'sending' ? 'Sending…' : formatTime(createdAt)}
+          {status === 'sending'
+            ? files.length
+              ? 'Uploading…'
+              : 'Sending…'
+            : formatTime(createdAt)}
         </time>
       </div>
       {status === 'failed' ? (

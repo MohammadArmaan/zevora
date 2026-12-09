@@ -1,4 +1,5 @@
 import type { ConversationDto, MessageDto } from '@zevora/contracts';
+import { formatDuration } from './media';
 
 const timeFmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 const dateFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' });
@@ -63,13 +64,45 @@ export function describeMessage(
 ): string {
   if (message.type === 'SYSTEM') return systemText(message, conversation, meId);
   if (message.deletedForEveryone) return 'This message was deleted';
-  const body = message.body ?? '';
+  const body = previewText(message);
   if (message.senderId === meId) return `You: ${body}`;
   if (conversation.type !== 'DIRECT') {
     const sender = conversation.members.find((m) => m.user.id === message.senderId)?.user;
     return `${sender?.displayName.split(' ')[0] ?? 'Someone'}: ${body}`;
   }
   return body;
+}
+
+/** Short text standing in for a message's content (list previews, quoted replies, forwards). */
+export function previewText(
+  message: Pick<MessageDto, 'type' | 'body'> &
+    Partial<Pick<MessageDto, 'attachments' | 'metadata'>>,
+): string {
+  const caption = message.body?.trim();
+  const meta = message.metadata;
+  const first = message.attachments?.[0];
+  switch (message.type) {
+    case 'IMAGE':
+      return `📷 ${caption || 'Photo'}`;
+    case 'VIDEO':
+      return `🎥 ${caption || 'Video'}`;
+    case 'AUDIO':
+      return `🎧 ${caption || 'Audio'}`;
+    case 'VOICE_NOTE':
+      return `🎤 Voice message${first?.durationMs ? ` (${formatDuration(first.durationMs)})` : ''}`;
+    case 'DOCUMENT':
+      return `📄 ${first?.fileName ?? 'Document'}`;
+    case 'LOCATION':
+      return '📍 Location';
+    case 'CONTACT':
+      return `👤 ${(meta?.contact as { displayName?: string } | undefined)?.displayName ?? 'Contact'}`;
+    case 'POLL':
+      return `📊 ${(meta?.poll as { question?: string } | undefined)?.question ?? 'Poll'}`;
+    case 'EVENT':
+      return `📅 ${(meta?.calendarEvent as { title?: string } | undefined)?.title ?? 'Event'}`;
+    default:
+      return message.body ?? '';
+  }
 }
 
 export function systemText(

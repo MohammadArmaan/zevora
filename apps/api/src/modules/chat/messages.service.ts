@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Prisma, type PrismaClient } from '@zevora/db';
+import { Prisma, type MediaKind, type PrismaClient } from '@zevora/db';
 import {
   MESSAGE_DELETE_EVERYONE_WINDOW_MS,
   MESSAGE_EDIT_WINDOW_MS,
@@ -10,12 +10,16 @@ import {
   type MessagePage,
   type MessageType,
   type ReactInput,
+  type RespondInput,
+  RSVP_VALUES,
   type SendMessageInput,
 } from '@zevora/contracts';
 import type { Logger } from '../../infra/logger.js';
+import type { ObjectStorage } from '../../infra/storage.js';
 import { AppError } from '../../lib/app-error.js';
 import type { RealtimeHub } from '../realtime/hub.js';
 import type { ConversationsService } from './conversations.service.js';
+import { firstUrl, type LinkPreviewService } from './link-preview.js';
 import { messageInclude, toMessageDto, type MessageRow } from './mappers.js';
 
 const isUniqueViolation = (error: unknown) =>
@@ -31,11 +35,16 @@ export interface SendResult {
 interface StoreInput {
   conversationId: string;
   type: MessageType;
-  body: string;
+  body: string | null;
   clientMessageId: string;
   replyToMessageId?: string | undefined;
   metadata?: Prisma.InputJsonObject;
   forwarded?: boolean;
+  /** Freshly uploaded files: must belong to the sender and this conversation, and be unused. */
+  attachmentIds?: string[] | undefined;
+  /** Files of a message being forwarded: shared by reference, already vetted. */
+  forwardAssetIds?: string[];
+  linkPreviewId?: string | null;
 }
 
 export class MessagesService {
@@ -43,6 +52,8 @@ export class MessagesService {
     private readonly prisma: PrismaClient,
     private readonly conversations: ConversationsService,
     private readonly hub: RealtimeHub,
+    private readonly storage: ObjectStorage | undefined,
+    private readonly links: LinkPreviewService,
     private readonly logger: Logger,
   ) {}
 
@@ -58,16 +69,33 @@ export class MessagesService {
 
     const mentions = await this.validMentions(input.conversationId, input.mentions);
     try {
+      const metadata: Prisma.InputJsonObject = {
+        ...(mentions.length ? { mentions } : {}),
+        ...(input.location ? { location: input.location } : {}),
+        ...(input.poll
+          ? {
+              poll: {
+                question: input.poll.question,
+                multiple: input.poll.multiple,
+                options: input.poll.options.map((text, i) => ({ id: `o${i}`, text })),
+              },
+            }
+          : {}),
+        ...(input.calendarEvent ? { calendarEvent: input.calendarEvent } : {}),
+        ...(input.contactUserId ? { contact: await this.contactCard(input.contactUserId) } : {}),
+      };
       const stored = await this.store(userId, {
         conversationId: input.conversationId,
         type: input.type,
-        body: input.body,
+        body: input.body || null,
         clientMessageId: input.clientMessageId,
         replyToMessageId: input.replyToMessageId,
-        ...(mentions.length ? { metadata: { mentions } } : {}),
+        attachmentIds: input.attachmentIds,
+        ...(Object.keys(metadata).length ? { metadata } : {}),
       });
-      const dto = toMessageDto(stored.message);
+      const dto = await toMessageDto(stored.message, this.storage);
       await this.publish(stored.conversationType, dto, userId);
+      if (input.type === 'TEXT') this.scheduleLinkPreview(dto.id, dto.body);
       return { message: dto, duplicate: false };
     } catch (error) {
       if (isUniqueViolation(error)) {
@@ -77,6 +105,55 @@ export class MessagesService {
       }
       throw error;
     }
+  }
+
+  /** The public bits of a person, the same ones search already exposes. */
+  private async contactCard(userId: string) {
+    const user = await this.prisma.user.findFirst({
+      where: { id: userId, status: 'ACTIVE', username: { not: null } },
+      select: { id: true, username: true, profile: { select: { displayName: true } } },
+    });
+    if (!user) throw new AppError('VALIDATION_FAILED', 'That person was not found');
+    return {
+      userId: user.id,
+      username: user.username,
+      displayName: user.profile?.displayName ?? user.username ?? 'Zevora user',
+    };
+  }
+
+  /** Poll votes and event RSVPs. Replaces what this person answered before. */
+  async respond(userId: string, input: RespondInput): Promise<MessageDto> {
+    const row = await this.visibleMessage(userId, input.messageId);
+    if (row.deletedForEveryone) throw new AppError('VALIDATION_FAILED', 'This message was deleted');
+    const values = [...new Set(input.values)];
+    const meta = (row.metadata ?? {}) as Record<string, unknown>;
+
+    if (row.type === 'POLL') {
+      const poll = meta.poll as
+        | { options: Array<{ id: string }>; multiple: boolean }
+        | undefined;
+      const valid = new Set(poll?.options.map((o) => o.id));
+      if (!values.every((v) => valid.has(v)) || (!poll?.multiple && values.length > 1)) {
+        throw new AppError('VALIDATION_FAILED', 'That is not a valid choice');
+      }
+    } else if (row.type === 'EVENT') {
+      const allowed: readonly string[] = RSVP_VALUES;
+      if (values.length > 1 || !values.every((v) => allowed.includes(v))) {
+        throw new AppError('VALIDATION_FAILED', 'That is not a valid response');
+      }
+    } else {
+      throw new AppError('VALIDATION_FAILED', 'This message cannot be answered');
+    }
+
+    await this.prisma.$transaction([
+      this.prisma.messageResponse.deleteMany({ where: { messageId: row.id, userId } }),
+      this.prisma.messageResponse.createMany({
+        data: values.map((value) => ({ messageId: row.id, userId, value })),
+      }),
+    ]);
+    const dto = await this.reload(row.id);
+    this.broadcastUpdate(dto);
+    return dto;
   }
 
   /** Keeps only ids that are current members, so a client can't "mention" outsiders. */
@@ -107,6 +184,31 @@ export class MessagesService {
         data: { lastSeq: { increment: 1 }, lastMessageAt: new Date() },
         select: { lastSeq: true, type: true },
       });
+      const assetIds = input.forwardAssetIds ?? input.attachmentIds ?? [];
+      if (input.attachmentIds) {
+        const assets = await tx.mediaAsset.findMany({
+          where: {
+            id: { in: input.attachmentIds },
+            ownerId: userId,
+            conversationId: input.conversationId,
+            status: 'READY',
+            deletedAt: null,
+            // Each upload can be used once; sharing happens by forwarding.
+            attachments: { none: {} },
+          },
+          select: { kind: true },
+        });
+        if (assets.length !== input.attachmentIds.length) {
+          throw new AppError(
+            'VALIDATION_FAILED',
+            'An attachment was not found or was already sent',
+          );
+        }
+        const allowed = attachmentKindsFor(input.type);
+        if (!assets.every((a) => allowed.includes(a.kind))) {
+          throw new AppError('VALIDATION_FAILED', 'These files do not match the message type');
+        }
+      }
       const message = await tx.message.create({
         data: {
           conversationId: input.conversationId,
@@ -117,7 +219,11 @@ export class MessagesService {
           clientMessageId: input.clientMessageId,
           replyToMessageId: input.replyToMessageId ?? null,
           forwarded: input.forwarded ?? false,
+          linkPreviewId: input.linkPreviewId ?? null,
           ...(input.metadata ? { metadata: input.metadata } : {}),
+          attachments: {
+            create: assetIds.map((assetId, position) => ({ assetId, position })),
+          },
         },
         include: messageInclude,
       });
@@ -152,7 +258,7 @@ export class MessagesService {
         'This clientMessageId was already used in another conversation',
       );
     }
-    return toMessageDto(row);
+    return toMessageDto(row, this.storage);
   }
 
   /** Fan-out after the commit. A failure here must never fail the (already stored) send. */
@@ -211,7 +317,7 @@ export class MessagesService {
     const hasMore = rows.length > query.limit;
     const page = rows.slice(0, query.limit);
     if (!forward) page.reverse();
-    return { items: page.map(toMessageDto), hasMore };
+    return { items: await Promise.all(page.map((r) => toMessageDto(r, this.storage))), hasMore };
   }
 
   /** Loads a message the user is allowed to see, or throws NOT_FOUND. */
@@ -236,7 +342,7 @@ export class MessagesService {
       where: { id: messageId },
       include: messageInclude,
     });
-    return toMessageDto(row);
+    return toMessageDto(row, this.storage);
   }
 
   private broadcastUpdate(message: MessageDto) {
@@ -254,13 +360,19 @@ export class MessagesService {
     if (Date.now() - row.createdAt.getTime() > MESSAGE_EDIT_WINDOW_MS) {
       throw new AppError('VALIDATION_FAILED', 'Messages can only be edited for 15 minutes');
     }
-    if (row.body === input.body) return toMessageDto(row);
+    if (row.body === input.body) return toMessageDto(row, this.storage);
     await this.prisma.message.update({
       where: { id: row.id },
-      data: { body: input.body, editedAt: new Date() },
+      data: {
+        body: input.body,
+        editedAt: new Date(),
+        // The old link card no longer matches the text; a new one is fetched below if needed.
+        linkPreviewId: null,
+      },
     });
     const dto = await this.reload(row.id);
     this.broadcastUpdate(dto);
+    this.scheduleLinkPreview(row.id, input.body);
     return dto;
   }
 
@@ -287,14 +399,23 @@ export class MessagesService {
       throw new AppError('VALIDATION_FAILED', 'Too old to delete for everyone');
     }
     // The content is wiped for real, not just hidden: a tombstone keeps only the sequence slot.
+    const assetIds = row.attachments.map((a) => a.assetId);
     await this.prisma.$transaction([
       this.prisma.messageReaction.deleteMany({ where: { messageId: row.id } }),
+      this.prisma.messageAttachment.deleteMany({ where: { messageId: row.id } }),
       this.prisma.message.update({
         where: { id: row.id },
-        data: { deletedForEveryone: true, deletedAt: new Date(), body: null, metadata: {} },
+        data: {
+          deletedForEveryone: true,
+          deletedAt: new Date(),
+          body: null,
+          metadata: {},
+          linkPreviewId: null,
+        },
       }),
     ]);
     this.broadcastUpdate(await this.reload(row.id));
+    await this.deleteOrphanedFiles(assetIds);
   }
 
   async react(userId: string, input: ReactInput): Promise<MessageDto> {
@@ -332,17 +453,70 @@ export class MessagesService {
       const stored = await this.store(userId, {
         conversationId,
         type: source.type,
-        body: source.body ?? '',
+        body: source.body,
         clientMessageId: randomUUID(),
         forwarded: true,
-        // Attachments travel with the message; mentions and system data do not.
+        // Files are shared by reference and the location/link card travel with the message;
+        // mentions and system data do not.
+        forwardAssetIds: source.attachments.map((a) => a.assetId),
+        linkPreviewId: source.linkPreviewId,
         metadata: stripForwardMetadata(source.metadata),
       });
-      const dto = toMessageDto(stored.message);
+      const dto = await toMessageDto(stored.message, this.storage);
       await this.publish(stored.conversationType, dto, userId);
       sent.push(dto);
     }
     return sent;
+  }
+
+  /** Removes stored files that no message references any more (after "delete for everyone"). */
+  private async deleteOrphanedFiles(assetIds: string[]): Promise<void> {
+    if (!this.storage || assetIds.length === 0) return;
+    try {
+      const orphans = await this.prisma.mediaAsset.findMany({
+        where: { id: { in: assetIds }, attachments: { none: {} } },
+        select: { id: true, storageKey: true, thumbKey: true },
+      });
+      for (const asset of orphans) {
+        await this.storage.delete(asset.storageKey);
+        if (asset.thumbKey) await this.storage.delete(asset.thumbKey);
+      }
+      await this.prisma.mediaAsset.updateMany({
+        where: { id: { in: orphans.map((o) => o.id) } },
+        data: { status: 'DELETED', deletedAt: new Date() },
+      });
+    } catch (error) {
+      this.logger.warn({ err: error }, 'failed to clean up files of a deleted message');
+    }
+  }
+
+  /**
+   * Builds the link card for a message in the background: fetching someone else's website
+   * must never slow down or fail a send. The card arrives as a `message:updated`.
+   */
+  private scheduleLinkPreview(messageId: string, body: string | null): void {
+    const url = firstUrl(body);
+    if (!url) return;
+    void (async () => {
+      try {
+        const preview = await this.links.resolve(url);
+        if (!preview) return;
+        const current = await this.prisma.message.findUnique({
+          where: { id: messageId },
+          select: { body: true, linkPreviewId: true, deletedForEveryone: true },
+        });
+        // The message may have been edited or deleted while we were fetching.
+        if (!current || current.deletedForEveryone || current.linkPreviewId === preview.id) return;
+        if (firstUrl(current.body) !== url) return;
+        await this.prisma.message.update({
+          where: { id: messageId },
+          data: { linkPreviewId: preview.id },
+        });
+        this.broadcastUpdate(await this.reload(messageId));
+      } catch (error) {
+        this.logger.warn({ err: error, messageId }, 'link preview failed');
+      }
+    })();
   }
 
   // ── Receipts ───────────────────────────────────────────────────────────────
@@ -436,4 +610,20 @@ function stripForwardMetadata(metadata: unknown): Prisma.InputJsonObject {
     ...rest
   } = (metadata ?? {}) as Record<string, unknown>;
   return rest as Prisma.InputJsonObject;
+}
+
+/** Which stored file kinds each message type may carry. */
+function attachmentKindsFor(type: MessageType): MediaKind[] {
+  switch (type) {
+    case 'IMAGE':
+    case 'VIDEO':
+      return ['IMAGE', 'VIDEO'];
+    case 'AUDIO':
+    case 'VOICE_NOTE':
+      return ['AUDIO'];
+    case 'DOCUMENT':
+      return ['DOCUMENT'];
+    default:
+      return [];
+  }
 }

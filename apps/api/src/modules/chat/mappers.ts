@@ -1,6 +1,8 @@
 import type { ConversationDto, MessageDto, UserSummary } from '@zevora/contracts';
 import type { Prisma } from '@zevora/db';
 import type { ObjectStorage } from '../../infra/storage.js';
+import { toAttachmentDto } from '../media/media.service.js';
+import { toLinkPreviewDto } from './link-preview.js';
 
 export const AVATAR_URL_TTL_SECONDS = 3600;
 
@@ -10,6 +12,9 @@ export const messageInclude = {
   replyTo: {
     select: { id: true, senderId: true, type: true, body: true, deletedForEveryone: true },
   },
+  responses: { select: { userId: true, value: true }, orderBy: { createdAt: 'asc' } },
+  attachments: { orderBy: { position: 'asc' }, include: { asset: true } },
+  linkPreview: true,
 } satisfies Prisma.MessageInclude;
 
 export type MessageRow = Prisma.MessageGetPayload<{ include: typeof messageInclude }>;
@@ -25,7 +30,18 @@ function summariseReactions(reactions: MessageRow['reactions']): MessageDto['rea
   return [...byEmoji].map(([emoji, userIds]) => ({ emoji, userIds }));
 }
 
-export function toMessageDto(row: MessageRow): MessageDto {
+function summariseResponses(responses: MessageRow['responses']): MessageDto['responses'] {
+  const byValue = new Map<string, string[]>();
+  for (const { value, userId } of responses) {
+    byValue.set(value, [...(byValue.get(value) ?? []), userId]);
+  }
+  return [...byValue].map(([value, userIds]) => ({ value, userIds }));
+}
+
+export async function toMessageDto(
+  row: MessageRow,
+  storage: ObjectStorage | undefined,
+): Promise<MessageDto> {
   const deleted = row.deletedForEveryone;
   const reply = row.replyTo;
   return {
@@ -49,6 +65,13 @@ export function toMessageDto(row: MessageRow): MessageDto {
         }
       : null,
     forwarded: row.forwarded,
+    // A tombstone drops its files and link card along with its text.
+    attachments: deleted
+      ? []
+      : await Promise.all(row.attachments.map((a) => toAttachmentDto(a.asset, storage))),
+    linkPreview:
+      deleted || !row.linkPreview ? null : await toLinkPreviewDto(row.linkPreview, storage),
+    responses: deleted ? [] : summariseResponses(row.responses),
     reactions: deleted ? [] : summariseReactions(row.reactions),
     editedAt: row.editedAt?.toISOString() ?? null,
     deletedForEveryone: deleted,

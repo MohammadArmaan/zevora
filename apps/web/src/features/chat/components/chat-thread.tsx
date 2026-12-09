@@ -284,9 +284,7 @@ export function ChatThread({ conversationId }: { conversationId: string }) {
               {pending.map((p, i) => (
                 <PendingBubble
                   key={p.clientMessageId}
-                  body={p.body}
-                  createdAt={p.createdAt}
-                  status={p.status}
+                  pending={p}
                   startsRun={i === 0}
                   onRetry={() => void retryMessage(queryClient, p)}
                   onDiscard={() => discardPending(p.clientMessageId)}

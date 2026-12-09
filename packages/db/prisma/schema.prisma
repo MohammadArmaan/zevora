@@ -73,6 +73,9 @@ enum MessageType {
   DOCUMENT
   VOICE_NOTE
   LOCATION
+  CONTACT
+  POLL
+  EVENT
   STICKER
   SYSTEM
 }
@@ -108,6 +111,7 @@ model User {
   memberships          ConversationMember[]
   messagesSent         Message[]
   reactions            MessageReaction[]
+  responses            MessageResponse[]
   hiddenMessages       MessageHidden[]
 
   @@map("users")
@@ -235,11 +239,18 @@ model MediaAsset {
   createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
   processedAt  DateTime?   @map("processed_at") @db.Timestamptz(3)
   deletedAt    DateTime?   @map("deleted_at") @db.Timestamptz(3)
+  /// Chat uploads are scoped to the conversation they were uploaded for.
+  conversationId String?    @map("conversation_id") @db.Uuid
+  fileName     String?     @map("file_name") @db.VarChar(255)
+  /// Small preview image (images only).
+  thumbKey     String?     @map("thumb_key")
 
   owner         User         @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   avatarProfile UserProfile? @relation("ProfileAvatar")
+  attachments   MessageAttachment[]
 
   @@index([ownerId, createdAt])
+  @@index([conversationId])
   @@map("media_assets")
 }
 
@@ -315,6 +326,7 @@ model Message {
   deletedForEveryone Boolean     @default(false) @map("deleted_for_everyone")
   /// Set when this message was forwarded from another conversation.
   forwarded          Boolean     @default(false)
+  linkPreviewId      String?     @map("link_preview_id") @db.Uuid
   createdAt          DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -323,12 +335,31 @@ model Message {
   replyTo      Message?     @relation("MessageReplies", fields: [replyToMessageId], references: [id], onDelete: SetNull)
   replies      Message[]    @relation("MessageReplies")
   reactions    MessageReaction[]
+  responses    MessageResponse[]
   hiddenFor    MessageHidden[]
+  attachments  MessageAttachment[]
+  linkPreview  LinkPreview? @relation(fields: [linkPreviewId], references: [id], onDelete: SetNull)
 
   @@unique([conversationId, seq])
   @@unique([senderId, clientMessageId])
   @@index([conversationId, createdAt(sort: Desc)])
   @@map("messages")
+}
+
+/// A poll vote (value = option id; several rows per person when the poll allows multiple
+/// choices) or an event RSVP (value = GOING | MAYBE | NOT_GOING; one row per person).
+model MessageResponse {
+  messageId String   @map("message_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  value     String   @db.VarChar(32)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([messageId, userId, value])
+  @@index([messageId])
+  @@map("message_responses")
 }
 
 /// One reaction per person per message (changing it replaces the emoji).
@@ -358,4 +389,45 @@ model MessageHidden {
   @@id([messageId, userId])
   @@index([userId])
   @@map("message_hidden")
+}
+
+/// Links messages to uploaded files. A join table (not a column on the asset) so forwarding
+/// a photo shares the stored file instead of copying it.
+model MessageAttachment {
+  messageId String @map("message_id") @db.Uuid
+  assetId   String @map("asset_id") @db.Uuid
+  position  Int    @default(0)
+
+  message Message    @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  asset   MediaAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@id([messageId, assetId])
+  @@index([assetId])
+  @@map("message_attachments")
+}
+
+enum LinkPreviewStatus {
+  OK
+  FAILED
+}
+
+/// Cached Open Graph data, fetched server-side so readers never contact the linked site.
+model LinkPreview {
+  id          String            @id @default(uuid(7)) @db.Uuid
+  /// SHA-256 of the normalised URL.
+  urlHash     String            @unique @map("url_hash")
+  url         String
+  status      LinkPreviewStatus
+  title       String?           @db.VarChar(300)
+  description String?           @db.VarChar(600)
+  siteName    String?           @map("site_name") @db.VarChar(120)
+  /// Re-hosted copy of the preview image in our storage.
+  imageKey    String?           @map("image_key")
+  imageWidth  Int?              @map("image_width")
+  imageHeight Int?              @map("image_height")
+  fetchedAt   DateTime          @default(now()) @map("fetched_at") @db.Timestamptz(3)
+
+  messages Message[]
+
+  @@map("link_previews")
 }

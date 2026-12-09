@@ -12,8 +12,16 @@ export interface ObjectStorage {
   readonly bucket: string;
   put(key: string, body: Buffer, contentType: string): Promise<void>;
   delete(key: string): Promise<void>;
-  /** Short-lived signed download URL. */
-  signedGetUrl(key: string, expiresInSeconds: number): Promise<string>;
+  /**
+   * Short-lived signed download URL. With `downloadName` the browser is told to save the file
+   * (Content-Disposition: attachment) instead of rendering it, so uploaded documents can never
+   * run as a page on our storage origin.
+   */
+  signedGetUrl(
+    key: string,
+    expiresInSeconds: number,
+    options?: { downloadName?: string },
+  ): Promise<string>;
 }
 
 export class S3ObjectStorage implements ObjectStorage {
@@ -47,10 +55,23 @@ export class S3ObjectStorage implements ObjectStorage {
     await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
   }
 
-  signedGetUrl(key: string, expiresInSeconds: number): Promise<string> {
-    return getSignedUrl(this.client, new GetObjectCommand({ Bucket: this.bucket, Key: key }), {
-      expiresIn: expiresInSeconds,
-    });
+  signedGetUrl(
+    key: string,
+    expiresInSeconds: number,
+    options: { downloadName?: string } = {},
+  ): Promise<string> {
+    const disposition = options.downloadName
+      ? `attachment; filename*=UTF-8''${encodeURIComponent(options.downloadName)}`
+      : undefined;
+    return getSignedUrl(
+      this.client,
+      new GetObjectCommand({
+        Bucket: this.bucket,
+        Key: key,
+        ...(disposition ? { ResponseContentDisposition: disposition } : {}),
+      }),
+      { expiresIn: expiresInSeconds },
+    );
   }
 }
 

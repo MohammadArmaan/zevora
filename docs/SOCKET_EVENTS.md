@@ -170,3 +170,12 @@ Exceeding a limit → ack `{ ok:false, error:{ code:'RATE_LIMITED', retryable:tr
 - `@socket.io/redis-adapter` on Upstash (TCP/TLS, ioredis; separate pub & sub connections).
 - No in-memory state is authoritative: presence, typing, call state and live locations live in Redis with TTLs.
 - On deploy, Render sends SIGTERM → `io.close()` → clients reconnect (with jittered backoff) to healthy instances and run gap recovery.
+
+## 10. Media messages (3c)
+
+- Files are uploaded over REST first: `POST /conversations/:id/attachments` (multipart: `durationMs`, `voice`, then `file`) returns `{ attachment }`. Then `message:send` (or `POST /conversations/:id/messages`) carries `type` (`IMAGE|VIDEO|AUDIO|DOCUMENT|VOICE_NOTE|LOCATION`), `attachmentIds` (up to 10; photos and videos may be mixed) and an optional `body` caption (≤1024). `LOCATION` carries `location { latitude, longitude, accuracy?, label? }`.
+- `GET /media/:id/url` returns fresh signed URLs for a file the caller can see.
+- Link previews resolve in the background after the message is stored; the server then broadcasts `message:updated` with `linkPreview` filled in.
+- `CONTACT` (`contactUserId`), `POLL` (`poll { question, options[2..12], multiple }`) and `EVENT` (`calendarEvent { title, startsAt, place?, description? }`) are sent the same way; the server stores them in `metadata.contact | poll | calendarEvent`.
+- Votes and RSVPs: `PUT /messages/:id/response { values }` (poll: option ids; event: `GOING|MAYBE|NOT_GOING`; empty clears). The result arrives on everyone's devices as `message:updated` with `responses: [{ value, userIds }]`.
+- `GET /media/:id/url?download=1` returns a link signed with a "save as" header, so browsers actually save images and videos (the `download` attribute is ignored on cross-origin links).

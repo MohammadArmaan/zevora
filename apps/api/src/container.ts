@@ -17,7 +17,13 @@ import { HealthService } from './modules/health/health.service.js';
 import { BullEmailQueue, emailProcessor, type EmailQueue } from './modules/mail/email-queue.js';
 import { HttpImageFetcher, type ImageFetcher } from './modules/users/remote-image.js';
 import { ConversationsService } from './modules/chat/conversations.service.js';
+import {
+  LinkPreviewService,
+  SafeLinkFetcher,
+  type LinkFetcher,
+} from './modules/chat/link-preview.js';
 import { MessagesService } from './modules/chat/messages.service.js';
+import { MediaService } from './modules/media/media.service.js';
 import { PresenceService } from './modules/presence/presence.service.js';
 import { RealtimeHub } from './modules/realtime/hub.js';
 import { UsersService } from './modules/users/users.service.js';
@@ -38,6 +44,7 @@ export interface Container {
   hub: RealtimeHub;
   conversations: ConversationsService;
   messages: MessagesService;
+  media: MediaService;
   presence: PresenceService;
   mailer: Mailer;
   processors: ProcessorRegistry;
@@ -52,6 +59,7 @@ export interface ContainerOverrides {
   storage?: ObjectStorage | null;
   googleClient?: GoogleOAuthClient | null;
   imageFetcher?: ImageFetcher;
+  linkFetcher?: LinkFetcher;
 }
 
 /**
@@ -111,7 +119,14 @@ export async function createContainer(
 
   const hub = new RealtimeHub();
   const conversations = new ConversationsService(prisma, storage, hub, logger);
-  const messages = new MessagesService(prisma, conversations, hub, logger);
+  const linkPreviews = new LinkPreviewService(
+    prisma,
+    storage,
+    overrides.linkFetcher ?? new SafeLinkFetcher(),
+    logger,
+  );
+  const messages = new MessagesService(prisma, conversations, hub, storage, linkPreviews, logger);
+  const media = new MediaService(prisma, storage, conversations, logger);
   const presence = new PresenceService(redis, prisma, logger);
 
   const health = new HealthService(
@@ -122,7 +137,7 @@ export async function createContainer(
     env.APP_VERSION,
   );
 
-  if (!storage) logger.warn('object storage not configured: avatar uploads disabled');
+  if (!storage) logger.warn('object storage not configured: avatar and chat file uploads disabled');
   if (!googleClient) logger.warn('Google OAuth not configured: Google sign-in disabled');
   if (!mailer.configured) logger.warn('SMTP not configured: emails will not be delivered');
 
@@ -142,6 +157,7 @@ export async function createContainer(
     hub,
     conversations,
     messages,
+    media,
     presence,
     mailer,
     processors: { email: { processor: emailProcessor(mailer), concurrency: 2 } },
