@@ -1,0 +1,33 @@
+# Email automations
+
+All email goes through the `email` BullMQ queue (retries, durable) and the SMTP mailer. Templates live in `apps/api/src/modules/mail/templates.ts`; the rules live in `automations.service.ts`.
+
+## Sign-up verification (OTP)
+
+- Registration sends one email with a **6-digit code** (10 minutes, 5 guesses, single use) and a link (24 hours). Either one verifies the address; you cannot sign in before that.
+- `POST /auth/verify-email-code { email, code }`: every failure returns the same "wrong or has expired" error, so it can't reveal which emails have accounts. Rate limited per IP and per email.
+- Resending issues a new code and invalidates the old one. Codes are stored hashed in Redis (`otp:verify:<userId>`), never in the database.
+- The point: an address that can't receive mail can never become an account, so bots cannot register with other people's emails.
+
+## Welcome and feedback
+
+- Welcome email once per account when it is first verified (link, code, or Google sign-in). Guarded in Redis so it can't repeat.
+- Three days later a one-time "how is Zevora working for you?" email asks the person to reply; it is skipped for deactivated accounts and for people who turned email notifications off.
+
+## Unread-message digest
+
+Sent when someone has unread messages and is not connected to the app. It names chats and counts only, **never message text**.
+
+| Rule                         | Value                                                                                                                                                         |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| First unread message waits   | 60 s (people who open the app in time get no email)                                                                                                           |
+| Between emails               | at least 5 min, however many messages arrive; messages in the gap are batched into one email                                                                  |
+| Flood (150+ unseen messages) | the email goes out immediately (at most once per 10 min) and the next one waits 10 min                                                                        |
+| Skipped when                 | the person is online/away in the app, muted the chat, read everything by send time, or turned off "Email me about unread messages" (Settings → Notifications) |
+
+Redis keys per recipient: `mailq:pending:<id>` (counts), `mailq:sched:<id>` (the scheduled job), `mailq:cool:<id>` (cooldown), `mailq:flood:<id>`, `mailq:ok:<id>` (cached eligibility, 10 min). Pending counts expire after an hour.
+
+## Operating notes
+
+- Gmail SMTP (App Password) caps around 500 emails/day on free accounts; use a transactional provider (Resend, Postmark, SES) before real traffic. Only `SMTP_*` and `MAIL_FROM` change.
+- The feedback email asks people to reply, so `MAIL_FROM` should be an inbox someone reads in production.

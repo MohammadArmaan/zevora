@@ -5,6 +5,7 @@ import {
   registerInputSchema,
   resetPasswordInputSchema,
   tokenInputSchema,
+  verifyEmailCodeInputSchema,
   type AuthTokenResponse,
 } from '@zevora/contracts';
 import { Router, type Request, type RequestHandler, type Response } from 'express';
@@ -89,6 +90,17 @@ export function authRouter(deps: AuthRouteDeps): Router {
     await auth.verifyEmail(parse(tokenInputSchema, req.body).token, meta(req));
     res.json({ status: 'verified' });
   });
+
+  router.post(
+    '/verify-email-code',
+    rateLimit(limiter, RULES.tokenRedeem, ipKey),
+    rateLimit(limiter, RULES.otpVerify, emailKey),
+    async (req, res) => {
+      const { email, code } = parse(verifyEmailCodeInputSchema, req.body);
+      await auth.verifyEmailCode(email, code, meta(req));
+      res.json({ status: 'verified' });
+    },
+  );
 
   router.post(
     '/login',

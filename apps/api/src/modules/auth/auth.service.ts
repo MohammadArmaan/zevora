@@ -1,4 +1,6 @@
+import { randomInt, timingSafeEqual } from 'node:crypto';
 import type { PrismaClient, VerificationPurpose } from '@zevora/db';
+import type { Redis } from 'ioredis';
 import type {
   ChangePasswordInput,
   LoginInput,
@@ -10,6 +12,7 @@ import type { Env } from '../../config/env.js';
 import { AppError } from '../../lib/app-error.js';
 import { randomToken, sha256 } from '../../lib/crypto.js';
 import type { AuditService } from '../audit/audit.service.js';
+import type { EmailAutomations } from '../mail/automations.service.js';
 import type { EmailQueue } from '../mail/email-queue.js';
 import {
   accountExistsMessage,
@@ -22,6 +25,9 @@ import type { SessionGrant, SessionService } from './session.service.js';
 
 const VERIFY_TTL_MS = 24 * 3600 * 1000;
 const RESET_TTL_MS = 3600 * 1000;
+const OTP_TTL_S = 600;
+const OTP_MAX_ATTEMPTS = 5;
+const otpKey = (userId: string) => `otp:verify:${userId}`;
 
 export interface RequestMeta {
   ip: string;
@@ -35,6 +41,8 @@ export class AuthService {
     private readonly emails: EmailQueue,
     private readonly audit: AuditService,
     private readonly env: Pick<Env, 'FRONTEND_URL'>,
+    private readonly redis: Redis,
+    private readonly automations?: Pick<EmailAutomations, 'onUserVerified'>,
   ) {}
 
   private link(path: string, token?: string): string {
@@ -65,6 +73,27 @@ export class AuthService {
       }),
     ]);
     return token;
+  }
+
+  /** A fresh 6-digit code, valid for 10 minutes and 5 guesses; any older code stops working. */
+  private async issueOtp(userId: string): Promise<string> {
+    const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
+    await this.redis
+      .multi()
+      .hset(otpKey(userId), { hash: sha256(`${userId}:${code}`), attempts: 0 })
+      .expire(otpKey(userId), OTP_TTL_S)
+      .exec();
+    return code;
+  }
+
+  private async markVerified(userId: string, meta: RequestMeta): Promise<void> {
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { emailVerifiedAt: new Date() },
+    });
+    await this.redis.del(otpKey(userId));
+    await this.audit.record({ action: 'auth.email_verified', actorId: userId, ip: meta.ip });
+    await this.automations?.onUserVerified(userId);
   }
 
   /** Atomically consumes a valid token and returns its user id. */
@@ -114,8 +143,9 @@ export class AuthService {
       },
     });
     const token = await this.issueToken(user.id, 'EMAIL_VERIFY', VERIFY_TTL_MS);
+    const code = await this.issueOtp(user.id);
     await this.emails.enqueue(
-      verifyEmailMessage(user.email, input.displayName, this.link('/verify-email', token)),
+      verifyEmailMessage(user.email, input.displayName, this.link('/verify-email', token), code),
     );
     await this.audit.record({ action: 'auth.register', actorId: user.id, ip: meta.ip });
   }
@@ -127,22 +157,44 @@ export class AuthService {
     });
     if (!user || user.emailVerifiedAt || !user.passwordHash) return;
     const token = await this.issueToken(user.id, 'EMAIL_VERIFY', VERIFY_TTL_MS);
+    const code = await this.issueOtp(user.id);
     await this.emails.enqueue(
       verifyEmailMessage(
         user.email,
         user.profile?.displayName ?? 'there',
         this.link('/verify-email', token),
+        code,
       ),
     );
   }
 
   async verifyEmail(token: string, meta: RequestMeta): Promise<void> {
     const userId = await this.consumeToken(token, 'EMAIL_VERIFY');
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: { emailVerifiedAt: new Date() },
-    });
-    await this.audit.record({ action: 'auth.email_verified', actorId: userId, ip: meta.ip });
+    await this.markVerified(userId, meta);
+  }
+
+  /**
+   * Verifies the emailed 6-digit code. Every failure looks the same (unknown email, no code,
+   * wrong code, too many tries) so it can't be used to probe which addresses have accounts.
+   */
+  async verifyEmailCode(email: string, code: string, meta: RequestMeta): Promise<void> {
+    const invalid = new AppError('VALIDATION_FAILED', 'That code is wrong or has expired');
+    const user = await this.prisma.user.findUnique({ where: { email } });
+    if (!user || user.emailVerifiedAt) throw invalid;
+    const key = otpKey(user.id);
+    const stored = await this.redis.hgetall(key);
+    if (!stored.hash) throw invalid;
+    const attempts = await this.redis.hincrby(key, 'attempts', 1);
+    if (attempts > OTP_MAX_ATTEMPTS) {
+      await this.redis.del(key);
+      throw invalid;
+    }
+    const given = Buffer.from(sha256(`${user.id}:${code}`));
+    const wanted = Buffer.from(stored.hash);
+    if (given.length !== wanted.length || !timingSafeEqual(given, wanted)) throw invalid;
+    // Single use, even if two requests race with the right code.
+    if ((await this.redis.del(key)) === 0) throw invalid;
+    await this.markVerified(user.id, meta);
   }
 
   async login(input: LoginInput, meta: RequestMeta): Promise<SessionGrant> {

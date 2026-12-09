@@ -248,6 +248,13 @@ export function NotificationsPanel() {
         checked={prefs.notificationPreview}
         onChange={(notificationPreview) => save({ notificationPreview })}
       />
+      <PreferenceSwitch
+        id="email"
+        title="Email me about unread messages"
+        hint="At most one short email every few minutes while you are away. It names who wrote and how many, never the message."
+        checked={prefs.emailNotifications}
+        onChange={(emailNotifications) => save({ emailNotifications })}
+      />
     </section>
   );
 }

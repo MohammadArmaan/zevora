@@ -148,6 +148,12 @@ export class PresenceService {
     });
   }
 
+  /** True while any of the person's devices is connected (online or away). */
+  async isConnected(userId: string): Promise<boolean> {
+    const [entry] = await this.lookup([userId], true);
+    return !!entry && entry.state !== 'offline';
+  }
+
   warn(message: string, error: unknown): void {
     this.logger.warn({ err: error }, message);
   }

@@ -30,6 +30,7 @@ export const RULES = {
   loginIp: { name: 'login-ip', limit: 20, windowMs: 900_000 },
   loginAccount: { name: 'login-acct', limit: 8, windowMs: 900_000 },
   emailSendIp: { name: 'email-ip', limit: 10, windowMs: 3_600_000 },
+  otpVerify: { name: 'otp-verify', limit: 15, windowMs: 900_000 },
   emailSendAccount: { name: 'email-acct', limit: 3, windowMs: 3_600_000 },
   tokenRedeem: { name: 'token-redeem', limit: 20, windowMs: 3_600_000 },
   refresh: { name: 'refresh', limit: 60, windowMs: 60_000 },

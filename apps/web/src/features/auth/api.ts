@@ -51,6 +51,13 @@ export const authApi = {
       auth: false,
       schema: statusSchema,
     }),
+  verifyEmailCode: (email: string, code: string) =>
+    api('/auth/verify-email-code', {
+      method: 'POST',
+      body: { email, code },
+      auth: false,
+      schema: statusSchema,
+    }),
   forgotPassword: (email: string) =>
     api('/auth/password/forgot', {
       method: 'POST',
