@@ -15,13 +15,7 @@ import type {
   SendMessageInput,
 } from '../chat';
 import type { AckCallback } from './ack';
-import type {
-  CallDto,
-  CallEndReason,
-  CallMediaState,
-  CallSignal,
-  IceServer,
-} from '../calls';
+import type { CallDto, CallEndReason, CallMediaState, CallSignal, IceServer } from '../calls';
 import type { UserSummary } from '../chat';
 
 export interface ClientToServerEvents {
@@ -49,10 +43,7 @@ export interface ClientToServerEvents {
   'message:edit': (payload: EditMessageInput, ack: AckCallback<{ message: MessageDto }>) => void;
   'message:delete': (payload: DeleteMessageInput, ack: AckCallback<Record<string, never>>) => void;
   'message:react': (payload: ReactInput, ack: AckCallback<{ message: MessageDto }>) => void;
-  'message:forward': (
-    payload: ForwardInput,
-    ack: AckCallback<{ messages: MessageDto[] }>,
-  ) => void;
+  'message:forward': (payload: ForwardInput, ack: AckCallback<{ messages: MessageDto[] }>) => void;
 
   'call:invite': (
     payload: { conversationId: string; kind: 'VOICE' | 'VIDEO' },

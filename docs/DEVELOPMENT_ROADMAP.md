@@ -47,7 +47,6 @@ Decisions worth knowing:
 - `SOCKET_REDIS_ADAPTER` (default `false`) turns on the Redis adapter for multi-instance. It is off by default because presence heartbeats cost Upstash free-tier commands.
 - Set `NEXT_PUBLIC_SOCKET_URL` on Vercel to the Render API origin; the socket connects directly (it does not go through the Next.js proxy).
 
-
 - **3a:** Socket gateway, handshake auth, Redis adapter, rate limiter, presence (multi-device), conversations (DM/group), message send with seq + idempotency, history pagination, chat UI (list, thread, composer, virtualized list).
 - **3b:** Receipts (watermarks), unread counts, typing, reconnection + gap sync, edit/delete/reply/forward/react, pins/stars.
 - **3c:** Group admin, invite links, blocks, keyword search (FTS), Web Push for offline users, notifications.

@@ -20,7 +20,10 @@ export const AVATAR_PRESET_COUNT = 36;
 export const avatarPresetSchema = z
   .string()
   .regex(/^p\d{2}$/)
-  .refine((v) => Number(v.slice(1)) >= 1 && Number(v.slice(1)) <= AVATAR_PRESET_COUNT, 'Unknown avatar');
+  .refine(
+    (v) => Number(v.slice(1)) >= 1 && Number(v.slice(1)) <= AVATAR_PRESET_COUNT,
+    'Unknown avatar',
+  );
 
 /** A chat background: a built-in design, a flat colour, or the person's own picture. */
 export const wallpaperInputSchema = z.discriminatedUnion('kind', [
