@@ -154,6 +154,26 @@ export class MessagesService {
     return dto;
   }
 
+  /** Adds a finished call to the chat history (a system line like "Missed video call"). */
+  async recordCall(
+    callerId: string,
+    conversationId: string,
+    call: { callKind: 'VOICE' | 'VIDEO'; outcome: string; durationMs: number },
+  ): Promise<void> {
+    const stored = await this.store(callerId, {
+      conversationId,
+      type: 'SYSTEM',
+      body: null,
+      clientMessageId: randomUUID(),
+      metadata: { event: 'CALL', actorId: callerId, ...call },
+    });
+    await this.publish(
+      stored.conversationType,
+      await toMessageDto(stored.message, this.storage),
+      callerId,
+    );
+  }
+
   /** Keeps only ids that are current members, so a client can't "mention" outsiders. */
   private async validMentions(conversationId: string, ids: string[] | undefined) {
     const wanted = [...new Set(ids ?? [])];

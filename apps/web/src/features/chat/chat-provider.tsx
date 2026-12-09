@@ -19,6 +19,7 @@ import {
   replaceMessage,
   upsertConversation,
 } from './cache';
+import { bindCalls } from '../calls/manager';
 import { liveSocket } from './live';
 import { createChatSocket, emitWithAck, type ChatSocket } from './socket';
 import type { ConversationDto, MeDto } from '@zevora/contracts';
@@ -158,6 +159,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       useChatStore.getState().setPresence([{ userId, state, lastSeenAt }]);
     });
 
+    const unbindCalls = bindCalls(socket);
+
     // Away when the tab is hidden, back online when it's visible again.
     const onVisibility = () => {
       socket.emit('presence:update', { state: document.hidden ? 'away' : 'online' });
@@ -185,6 +188,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       document.removeEventListener('visibilitychange', onVisibility);
       unsubscribeToken();
       unsubscribeList();
+      unbindCalls();
       socket.removeAllListeners();
       socket.disconnect();
       liveSocket.set(null);

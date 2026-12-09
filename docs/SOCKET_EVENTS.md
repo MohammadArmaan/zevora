@@ -91,19 +91,19 @@
 
 Every mutation also has a REST twin that calls the same service method (`PATCH /messages/:id`, `DELETE /messages/:id?scope=me|everyone`, `PUT /messages/:id/reaction`, `POST /messages/:id/forward`).
 
-| Event (C→S)         | Payload                                | Notes                                                                          |
-| ------------------- | -------------------------------------- | ------------------------------------------------------------------------------ |
-| `message:edit`      | `{ messageId, body }`                  | Sender only, TEXT only, within 15 min. Others get `message:updated`.           |
-| `message:delete`    | `{ messageId, scope: 'me'\|'everyone' }` | `everyone`: sender only, within 48 h; content is wiped, a tombstone remains.   |
-| `message:react`     | `{ messageId, emoji \| null }`         | One reaction per person; a new emoji replaces the old; `null` removes it.      |
-| `message:forward`   | `{ messageId, conversationIds[≤5] }`   | All targets are checked first (404 if any isn't yours); nothing is sent on failure. |
-| `message:delivered` | `{ conversationId, upToSeq }`          | Capped at the real last seq; never moves backwards.                            |
+| Event (C→S)         | Payload                                  | Notes                                                                               |
+| ------------------- | ---------------------------------------- | ----------------------------------------------------------------------------------- |
+| `message:edit`      | `{ messageId, body }`                    | Sender only, TEXT only, within 15 min. Others get `message:updated`.                |
+| `message:delete`    | `{ messageId, scope: 'me'\|'everyone' }` | `everyone`: sender only, within 48 h; content is wiped, a tombstone remains.        |
+| `message:react`     | `{ messageId, emoji \| null }`           | One reaction per person; a new emoji replaces the old; `null` removes it.           |
+| `message:forward`   | `{ messageId, conversationIds[≤5] }`     | All targets are checked first (404 if any isn't yours); nothing is sent on failure. |
+| `message:delivered` | `{ conversationId, upToSeq }`            | Capped at the real last seq; never moves backwards.                                 |
 
-| Event (S→C)       | Payload                                               | Notes                                                                 |
-| ----------------- | ----------------------------------------------------- | --------------------------------------------------------------------- |
-| `message:updated` | `{ message }`                                         | Edit, reaction change, or "delete for everyone" tombstone.            |
-| `message:removed` | `{ conversationId, messageId }`                       | "Delete for me": sent only to that user's devices.                    |
-| `receipt:update`  | `{ conversationId, userId, deliveredSeq, readSeq }`   | Drives ticks: ✓ sent, ✓✓ delivered, bright ✓✓ read (groups: everyone).  |
+| Event (S→C)       | Payload                                             | Notes                                                                  |
+| ----------------- | --------------------------------------------------- | ---------------------------------------------------------------------- |
+| `message:updated` | `{ message }`                                       | Edit, reaction change, or "delete for everyone" tombstone.             |
+| `message:removed` | `{ conversationId, messageId }`                     | "Delete for me": sent only to that user's devices.                     |
+| `receipt:update`  | `{ conversationId, userId, deliveredSeq, readSeq }` | Drives ticks: ✓ sent, ✓✓ delivered, bright ✓✓ read (groups: everyone). |
 
 A device that connects marks everything waiting for it as delivered. Mentions are sent as `mentions: userId[]` on `message:send`; the server keeps only current members.
 
@@ -186,3 +186,26 @@ Exceeding a limit → ack `{ ok:false, error:{ code:'RATE_LIMITED', retryable:tr
 - `PUT /conversations/:id/appearance { wallpaper, accent }` sets the caller's private look for one chat (`wallpaper`: `{kind:'preset',id}`, `{kind:'color',value}` or `{kind:'image',assetId}` from `POST /conversations/:id/attachments`). Replacing or clearing a picture deletes the old file. Other members never see it.
 - `avatarUrl` is an https link or `preset:pNN` for a built-in avatar; `PATCH /me/profile { avatarPreset }` replaces an uploaded photo.
 - With read receipts off, `receipt:update` carries `readSeq: 0` for that person and `lastReadSeq` is reported as 0 to others.
+
+## 12. One-to-one calls (3e, as built)
+
+This replaces the device-based draft in §5 for 1:1 calls. Group calls (LiveKit) come next; `call:invite` on a group returns `VALIDATION_FAILED`.
+
+| Event                     | Dir  | Payload                                                                                 |
+| ------------------------- | ---- | --------------------------------------------------------------------------------------- |
+| `call:invite`             | C→S  | `{ conversationId, kind }` ack `{ call, iceServers }`. Rings the other person's devices |
+| `call:incoming`           | S→C  | `{ call, from }` to every device of the callee                                          |
+| `call:accept`             | C→S  | `{ callId }` ack `{ call, iceServers }`. Callee only; binds the call to this socket     |
+| `call:accepted`           | S→C  | `{ callId }` to the caller's socket; the caller then sends the offer                    |
+| `call:reject`             | C→S  | `{ callId }`. Callee → `DECLINED`; caller while ringing → `CANCELLED`                   |
+| `call:signal`             | both | `{ callId, data }` offer / answer / ICE candidate, relayed opaquely to the other socket |
+| `call:media-state`        | both | `{ callId, audio, video, screen }`, relayed with `userId`                               |
+| `call:end`                | C→S  | `{ callId }`                                                                            |
+| `call:ended`              | S→C  | `{ callId, reason, durationMs }` to both users' rooms                                   |
+| `call:answered-elsewhere` | S→C  | `{ callId }` to the callee's other devices                                              |
+
+- State lives in Redis (`call:<id>`, `callof:<userId>`, 3 h TTL). Ring timeout 45 s → `MISSED`; a dropped socket during an active call gets 10 s grace, then `DISCONNECTED`. A caller dropping while ringing → `CANCELLED`.
+- Both people must be free (`CONFLICT` if either is already in a call). Strangers get `NOT_FOUND`. Only the socket that accepted/placed the call may signal.
+- Each finished call becomes a SYSTEM message `{ event: 'CALL', actorId, callKind, outcome, durationMs }`.
+- Media flows peer-to-peer. ICE servers come from `STUN_URLS`; with `TURN_URLS` + `TURN_SHARED_SECRET` set, short-lived coturn credentials (`use-auth-secret`, HMAC-SHA1, 1 h) are added. Strict corporate networks need a TURN server (coturn) to connect.
+- Browser: the video transceiver always exists, so camera and screen share use `replaceTrack` (no renegotiation). The callee prepares its peer connection before accepting so the offer can never arrive first.

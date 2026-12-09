@@ -54,6 +54,28 @@ export class RealtimeHub {
     this.io?.to(rooms.user(userId)).emit(event, ...args);
   }
 
+  /** One specific connected device (socket ids are rooms of their own). */
+  toSocket<E extends keyof ServerToClientEvents>(
+    socketId: string,
+    event: E,
+    ...args: Parameters<ServerToClientEvents[E]>
+  ): void {
+    this.io?.to(socketId).emit(event, ...args);
+  }
+
+  /** All of a person's devices except one (e.g. stop the other phones ringing). */
+  toUserExcept<E extends keyof ServerToClientEvents>(
+    userId: string,
+    exceptSocketId: string,
+    event: E,
+    ...args: Parameters<ServerToClientEvents[E]>
+  ): void {
+    this.io
+      ?.to(rooms.user(userId))
+      .except(exceptSocketId)
+      .emit(event, ...args);
+  }
+
   /** Subscribes every connected device of these users to a conversation's events. */
   joinConversation(userIds: string[], conversationId: string): void {
     if (userIds.length === 0) return;

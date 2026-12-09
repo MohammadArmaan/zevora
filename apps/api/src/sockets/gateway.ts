@@ -1,5 +1,9 @@
 import type { Server as HttpServer } from 'node:http';
 import {
+  callIdInputSchema,
+  callInviteInputSchema,
+  callMediaStateSchema,
+  callSignalInputSchema,
   deleteMessageInputSchema,
   editMessageInputSchema,
   forwardInputSchema,
@@ -43,6 +47,7 @@ export type GatewayDeps = Pick<
   | 'limiter'
   | 'conversations'
   | 'messages'
+  | 'calls'
   | 'presence'
   | 'allowedOrigins'
 >;
@@ -63,7 +68,8 @@ function addressOf(socket: ChatSocket, hops: number): string {
 }
 
 export function attachGateway(httpServer: HttpServer, deps: GatewayDeps): Gateway {
-  const { env, logger, hub, tokens, sessions, limiter, conversations, messages, presence } = deps;
+  const { env, logger, hub, tokens, sessions, limiter, conversations, messages, presence, calls } =
+    deps;
   const closers: Array<() => Promise<unknown>> = [];
 
   const io: ChatServer = new Server(httpServer, {
@@ -289,6 +295,50 @@ export function attachGateway(httpServer: HttpServer, deps: GatewayDeps): Gatewa
         setTimeout(() => stopTyping(conversationId), TYPING_EXPIRY_MS),
       );
     };
+    // ── Calls ──────────────────────────────────────────────────────────────
+    socket.on(
+      'call:invite',
+      defineHandler(callInviteInputSchema, logger, async (input) => {
+        await enforce(RULES.callInvite, userId);
+        return calls.invite(userId, socket.id, input);
+      }),
+    );
+    socket.on(
+      'call:accept',
+      defineHandler(callIdInputSchema, logger, ({ callId }) =>
+        calls.accept(userId, socket.id, callId),
+      ),
+    );
+    socket.on(
+      'call:reject',
+      defineHandler(callIdInputSchema, logger, async ({ callId }) => {
+        await calls.reject(userId, callId);
+        return {};
+      }),
+    );
+    socket.on(
+      'call:end',
+      defineHandler(callIdInputSchema, logger, async ({ callId }) => {
+        await calls.end(userId, callId);
+        return {};
+      }),
+    );
+    socket.on(
+      'call:signal',
+      defineHandler(callSignalInputSchema, logger, async ({ callId, data }) => {
+        await enforce(RULES.callSignal, userId);
+        await calls.signal(userId, socket.id, callId, data);
+        return {};
+      }),
+    );
+    socket.on(
+      'call:media-state',
+      defineHandler(callMediaStateSchema, logger, async (state) => {
+        await calls.mediaState(userId, socket.id, state);
+        return {};
+      }),
+    );
+
     socket.on('typing:start', typing(true));
     socket.on('typing:stop', typing(false));
 
@@ -319,6 +369,9 @@ export function attachGateway(httpServer: HttpServer, deps: GatewayDeps): Gatewa
     socket.on('disconnect', () => {
       clearInterval(heartbeat);
       for (const id of [...typingTimers.keys()]) stopTyping(id);
+      void calls
+        .onDisconnect(userId, socket.id)
+        .catch((error: unknown) => log.warn({ err: error }, 'call cleanup failed'));
       void presence
         .remove(userId, socket.id)
         .then((change) => broadcastPresence(userId, change.before, change.after))

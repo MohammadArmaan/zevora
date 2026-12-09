@@ -2,7 +2,7 @@
 
 import { useQueryClient } from '@tanstack/react-query';
 import type { MessageDto } from '@zevora/contracts';
-import { ArrowDown, ArrowLeft, Info, Loader2, Palette } from 'lucide-react';
+import { ArrowDown, ArrowLeft, Info, Loader2, Palette, Phone, Video } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -15,6 +15,8 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { resolveChatLook } from '@/lib/wallpapers';
 import { useMe } from '@/features/auth/api';
+import { toPeer, useCallStore } from '@/features/calls/store';
+import { startCall } from '@/features/calls/manager';
 import { useChatStore } from '@/stores/chat-store';
 import { discardPending, markRead, retryMessage } from '../actions';
 import { flattenMessages } from '../cache';
@@ -58,6 +60,8 @@ export function ChatThread({ conversationId }: { conversationId: string }) {
   const peer = conversation.data?.peer;
   const [dialog, setDialog] = useState<'info' | 'look' | null>(null);
   const look = resolveChatLook(conversation.data?.appearance, me?.profile.preferences);
+  const callPhase = useCallStore((s) => s.phase);
+  const connection = useChatStore((s) => s.connection);
   const peerPresence = useChatStore((s) => (peer ? s.presence[peer.id] : undefined));
 
   const scroller = useRef<HTMLDivElement>(null);
@@ -233,12 +237,28 @@ export function ChatThread({ conversationId }: { conversationId: string }) {
         )}
         {conversation.data ? (
           <>
+            <div className="ml-auto flex items-center gap-1">
+              {(['VOICE', 'VIDEO'] as const).map((kind) => (
+                <Button
+                  key={kind}
+                  variant="ghost"
+                  size="icon"
+                  className="rounded-full"
+                  aria-label={kind === 'VIDEO' ? 'Start video call' : 'Start voice call'}
+                  title={peer ? undefined : 'Group calls are coming soon'}
+                  disabled={!peer || callPhase !== 'idle' || connection !== 'online'}
+                  onClick={() => peer && void startCall(conversationId, kind, toPeer(peer))}
+                >
+                  {kind === 'VIDEO' ? <Video /> : <Phone />}
+                </Button>
+              ))}
+            </div>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="ml-auto rounded-full"
+                  className="rounded-full"
                   aria-label="Chat options"
                 >
                   <Info />
