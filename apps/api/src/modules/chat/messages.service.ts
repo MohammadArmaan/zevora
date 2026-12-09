@@ -158,7 +158,13 @@ export class MessagesService {
   async recordCall(
     callerId: string,
     conversationId: string,
-    call: { callKind: 'VOICE' | 'VIDEO'; outcome: string; durationMs: number },
+    call: {
+      callKind: 'VOICE' | 'VIDEO';
+      outcome: string;
+      durationMs: number;
+      group?: boolean;
+      participants?: number;
+    },
   ): Promise<void> {
     const stored = await this.store(callerId, {
       conversationId,

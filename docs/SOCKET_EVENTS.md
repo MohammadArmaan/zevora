@@ -209,3 +209,21 @@ This replaces the device-based draft in §5 for 1:1 calls. Group calls (LiveKit)
 - Each finished call becomes a SYSTEM message `{ event: 'CALL', actorId, callKind, outcome, durationMs }`.
 - Media flows peer-to-peer. ICE servers come from `STUN_URLS`; with `TURN_URLS` + `TURN_SHARED_SECRET` set, short-lived coturn credentials (`use-auth-secret`, HMAC-SHA1, 1 h) are added. Strict corporate networks need a TURN server (coturn) to connect.
 - Browser: the video transceiver always exists, so camera and screen share use `replaceTrack` (no renegotiation). The callee prepares its peer connection before accepting so the offer can never arrive first.
+
+## 13. Group calls (3e-2, as built)
+
+Group chats call through a LiveKit SFU. Our sockets only start, join and leave; audio, video and screen share travel through LiveKit.
+
+| Event                | Dir | Payload                                                                                             |
+| -------------------- | --- | --------------------------------------------------------------------------------------------------- |
+| `groupcall:start`    | C→S | `{ conversationId, kind }` ack `{ call, livekit: { url, token } }`. Joins if one is already running |
+| `groupcall:join`     | C→S | `{ conversationId }` ack `{ call, livekit }`                                                        |
+| `groupcall:leave`    | C→S | `{ conversationId }`                                                                                |
+| `groupcall:state`    | C→S | `{ conversationId }` ack `{ call \| null }` (used when a group chat opens)                          |
+| `groupcall:incoming` | S→C | `{ call, from }` to every other member's devices when a call starts                                 |
+| `groupcall:updated`  | S→C | `{ conversationId, call \| null }` to the group's room whenever the roster changes; `null` = ended  |
+
+- Members only (`NOT_FOUND` otherwise), GROUP conversations only, one call per group, and one call per person (`CONFLICT`, shared with 1:1 calls). Without `LIVEKIT_URL`/`LIVEKIT_API_KEY`/`LIVEKIT_API_SECRET` the server answers `VALIDATION_FAILED` ("not set up").
+- The token is a 6 h LiveKit room token for room `zevora-<conversationId>`: identity = user id, name = display name, publish and subscribe allowed.
+- Roster lives in Redis (`gcall:<conversationId>`); a dropped socket frees its seat. When the last person leaves the call is recorded as a SYSTEM message `{ event: 'CALL', group: true, callKind, outcome: 'ENDED' | 'MISSED', durationMs, participants }` (MISSED = nobody else joined).
+- Local dev: `pnpm infra:up` starts LiveKit (dev keys in `infrastructure/livekit/livekit.yaml`; the `.env` values are `ws://localhost:7880` / `devkey` / `devsecret-devsecret-devsecret-0123`). Production: LiveKit Cloud free tier first, self-hosted later, same variables.

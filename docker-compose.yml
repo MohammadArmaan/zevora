@@ -50,6 +50,17 @@ services:
       timeout: 3s
       retries: 20
 
+  # Group-call media server (LiveKit SFU, Apache-2.0). Dev keys live in the config file.
+  livekit:
+    image: livekit/livekit-server:latest
+    command: ['--config', '/etc/livekit.yaml']
+    ports:
+      - '7880:7880'
+      - '7881:7881'
+      - '50000-50100:50000-50100/udp'
+    volumes:
+      - ./infrastructure/livekit/livekit.yaml:/etc/livekit.yaml:ro
+
   # Creates the local buckets (idempotent). Uses curl's built-in SigV4 signing.
   s3-init:
     image: rustfs/rustfs:latest

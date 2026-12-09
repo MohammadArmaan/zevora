@@ -31,7 +31,7 @@ Register/login/logout, argon2id, JWT + rotating refresh with reuse detection, em
 
 ## Stage 3 — Realtime messaging (largest stage; split into 3a–3c)
 
-**Status: 3a–3d committed and pushed. 3e-1 (1:1 voice/video calls with screen share) implemented, awaiting review. Next: group calls via LiveKit, then status + channels (Stage 4).**
+**Status: 3a–3e-1 committed and pushed (3e-1 = 1:1 calls). 3e-2 (group voice/video calls and screen share via LiveKit) implemented, awaiting review. Next: status + channels (Stage 4).**
 
 3d delivered: 36 built-in avatars drawn in code (stored as `preset:pNN`), motto and bio, app accent colours (9), text size, message spacing, reduce motion, default chat background, per-chat private wallpaper (design, colour or own picture) and accent, contact/group info dialog, Enter-to-send, link-preview toggle, message sounds and desktop notifications (silent for the chat you are reading and for muted chats), and a working read-receipts setting (hides your reads from others and theirs from you). Settings live in `user_profiles.preferences` (validated by `preferencesSchema`); per-chat looks in `conversation_members.appearance`. Tests: 252 API tests, 12 Playwright flows.
 

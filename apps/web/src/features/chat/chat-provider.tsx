@@ -19,6 +19,7 @@ import {
   replaceMessage,
   upsertConversation,
 } from './cache';
+import { bindGroupCalls } from '../calls/group-manager';
 import { bindCalls } from '../calls/manager';
 import { liveSocket } from './live';
 import { createChatSocket, emitWithAck, type ChatSocket } from './socket';
@@ -160,6 +161,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     });
 
     const unbindCalls = bindCalls(socket);
+    const unbindGroupCalls = bindGroupCalls(socket);
 
     // Away when the tab is hidden, back online when it's visible again.
     const onVisibility = () => {
@@ -189,6 +191,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       unsubscribeToken();
       unsubscribeList();
       unbindCalls();
+      unbindGroupCalls();
       socket.removeAllListeners();
       socket.disconnect();
       liveSocket.set(null);
