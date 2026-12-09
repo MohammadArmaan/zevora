@@ -1,6 +1,8 @@
 import type { Server as HttpServer } from 'node:http';
 import {
   callIdInputSchema,
+  groupCallConversationInputSchema,
+  groupCallStartInputSchema,
   callInviteInputSchema,
   callMediaStateSchema,
   callSignalInputSchema,
@@ -48,6 +50,7 @@ export type GatewayDeps = Pick<
   | 'conversations'
   | 'messages'
   | 'calls'
+  | 'groupCalls'
   | 'presence'
   | 'allowedOrigins'
 >;
@@ -68,8 +71,19 @@ function addressOf(socket: ChatSocket, hops: number): string {
 }
 
 export function attachGateway(httpServer: HttpServer, deps: GatewayDeps): Gateway {
-  const { env, logger, hub, tokens, sessions, limiter, conversations, messages, presence, calls } =
-    deps;
+  const {
+    env,
+    logger,
+    hub,
+    tokens,
+    sessions,
+    limiter,
+    conversations,
+    messages,
+    presence,
+    calls,
+    groupCalls,
+  } = deps;
   const closers: Array<() => Promise<unknown>> = [];
 
   const io: ChatServer = new Server(httpServer, {
@@ -339,6 +353,33 @@ export function attachGateway(httpServer: HttpServer, deps: GatewayDeps): Gatewa
       }),
     );
 
+    socket.on(
+      'groupcall:start',
+      defineHandler(groupCallStartInputSchema, logger, async (input) => {
+        await enforce(RULES.callInvite, userId);
+        return groupCalls.start(userId, socket.id, input);
+      }),
+    );
+    socket.on(
+      'groupcall:join',
+      defineHandler(groupCallConversationInputSchema, logger, ({ conversationId }) =>
+        groupCalls.join(userId, socket.id, conversationId),
+      ),
+    );
+    socket.on(
+      'groupcall:leave',
+      defineHandler(groupCallConversationInputSchema, logger, async ({ conversationId }) => {
+        await groupCalls.leave(userId, socket.id, conversationId);
+        return {};
+      }),
+    );
+    socket.on(
+      'groupcall:state',
+      defineHandler(groupCallConversationInputSchema, logger, async ({ conversationId }) => ({
+        call: await groupCalls.state(userId, conversationId),
+      })),
+    );
+
     socket.on('typing:start', typing(true));
     socket.on('typing:stop', typing(false));
 
@@ -372,6 +413,7 @@ export function attachGateway(httpServer: HttpServer, deps: GatewayDeps): Gatewa
       void calls
         .onDisconnect(userId, socket.id)
         .catch((error: unknown) => log.warn({ err: error }, 'call cleanup failed'));
+      void groupCalls.onDisconnect(userId, socket.id);
       void presence
         .remove(userId, socket.id)
         .then((change) => broadcastPresence(userId, change.before, change.after))

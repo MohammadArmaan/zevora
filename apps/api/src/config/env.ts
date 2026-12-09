@@ -71,6 +71,12 @@ const envSchema = z.object({
   /** coturn `static-auth-secret`; used to mint short-lived per-call credentials. */
   TURN_SHARED_SECRET: optional(z.string().min(8)),
 
+  // ── Group calls (LiveKit SFU) ─────────────────────────────────────────────
+  /** WebSocket URL of the LiveKit server, e.g. wss://your-project.livekit.cloud. */
+  LIVEKIT_URL: optional(z.string().min(1)),
+  LIVEKIT_API_KEY: optional(z.string().min(1)),
+  LIVEKIT_API_SECRET: optional(z.string().min(1)),
+
   // ── Auth ──────────────────────────────────────────────────────────────────
   /** Ed25519 key pair (PEM). Generate with `pnpm --filter @zevora/api keys:generate`. */
   JWT_PRIVATE_KEY: pem,

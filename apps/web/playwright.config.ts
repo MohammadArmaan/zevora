@@ -36,6 +36,9 @@ export const e2eEnv = {
   GOOGLE_REDIRECT_URI: `${WEB}/api/v1/auth/google/callback`,
   API_ORIGIN: API,
   NEXT_PUBLIC_SOCKET_URL: API,
+  LIVEKIT_URL: 'ws://localhost:7880',
+  LIVEKIT_API_KEY: 'devkey',
+  LIVEKIT_API_SECRET: 'devsecret-devsecret-devsecret-0123',
   NEXT_DIST_DIR: '.next-e2e',
 };
 

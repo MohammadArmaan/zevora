@@ -121,6 +121,13 @@ export function systemText(
     const kind = message.metadata.callKind === 'VIDEO' ? 'video' : 'voice';
     const outcome = message.metadata.outcome;
     const mine = actorId === meId;
+    if (message.metadata.group) {
+      const total = Math.round(Number(message.metadata.durationMs ?? 0) / 1000);
+      const length = ` · ${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+      return outcome === 'MISSED'
+        ? `${mine ? 'You' : actor} started a group ${kind} call`
+        : `Group ${kind} call${length}`;
+    }
     if (outcome === 'DECLINED')
       return mine ? `Call declined · ${kind}` : `You declined a ${kind} call`;
     if (outcome === 'MISSED' || outcome === 'CANCELLED') {

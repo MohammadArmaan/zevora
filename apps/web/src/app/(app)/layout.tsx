@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { AppShell } from '@/components/layout/app-shell';
+import { GroupCallOverlay } from '@/features/calls/group-call-overlay';
 import { CallOverlay } from '@/features/calls/call-overlay';
 import { ChatProvider } from '@/features/chat/chat-provider';
 
@@ -9,6 +10,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
     <ChatProvider>
       <AppShell>{children}</AppShell>
       <CallOverlay />
+      <GroupCallOverlay />
     </ChatProvider>
   );
 }

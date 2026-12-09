@@ -13,7 +13,7 @@ async function signUp(browser: Browser, name: string) {
   const context = await browser.newContext();
   const page = await context.newPage();
 
-  await page.goto('/register');
+  await page.goto('/register', { waitUntil: 'networkidle' });
   await page.getByLabel('Your name').fill(name);
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
@@ -469,4 +469,73 @@ test('a declined call is recorded as missed for the caller', async ({ browser })
     .click();
   await expect(ada.page.getByRole('dialog', { name: 'Call' })).toBeHidden();
   await expect(ada.page.getByRole('log').getByText('Call declined · voice')).toBeVisible();
+});
+
+test('a group video call through the media server, with screen share', async ({ browser }) => {
+  const ada = await signUp(browser, 'Ada');
+  const bob = await signUp(browser, 'Bob');
+  const cleo = await signUp(browser, 'Cleo');
+
+  await ada.page.getByRole('button', { name: 'New chat' }).click();
+  await ada.page.getByRole('tab', { name: 'New group' }).click();
+  await ada.page.getByLabel('Group name').fill('Crew');
+  for (const member of [bob, cleo]) {
+    await ada.page.getByPlaceholder('@username').fill(member.username);
+    await ada.page.getByRole('button', { name: 'Add' }).click();
+  }
+  await ada.page.getByRole('button', { name: /Create group/ }).click();
+  await expect(ada.page).toHaveURL(/\/app\/c\//, { timeout: 20_000 });
+
+  // Ada starts a video call; the others are offered it wherever they are.
+  await ada.page.getByRole('button', { name: 'Start video call' }).click();
+  const adaCall = ada.page.getByRole('dialog', { name: 'Group call' });
+  await expect(adaCall).toContainText('1 in the call', { timeout: 20_000 });
+  for (const other of [bob, cleo]) {
+    const card = other.page.getByRole('alertdialog', { name: 'Incoming group call' });
+    await expect(card).toContainText('group video call', { timeout: 20_000 });
+  }
+  await bob.page
+    .getByRole('alertdialog', { name: 'Incoming group call' })
+    .getByRole('button', { name: 'Join' })
+    .click();
+  await cleo.page
+    .getByRole('alertdialog', { name: 'Incoming group call' })
+    .getByRole('button', { name: 'Join' })
+    .click();
+
+  const bobCall = bob.page.getByRole('dialog', { name: 'Group call' });
+  const cleoCall = cleo.page.getByRole('dialog', { name: 'Group call' });
+  for (const call of [adaCall, bobCall, cleoCall]) {
+    await expect(call).toContainText('3 in the call', { timeout: 20_000 });
+    // Two other people's cameras are actually decoding frames.
+    await expect
+      .poll(
+        () =>
+          call
+            .getByTestId('camera-remote')
+            .evaluateAll(
+              (els) =>
+                (els as HTMLVideoElement[]).filter((el) => el.videoWidth > 0 && !el.paused).length,
+            ),
+        { timeout: 30_000 },
+      )
+      .toBe(2);
+  }
+
+  // Bob shares his screen; the others get it as a big tile.
+  await bobCall.getByRole('button', { name: 'Share screen' }).click();
+  for (const call of [adaCall, cleoCall]) {
+    await expect(call.getByTestId('screen_share-remote')).toBeVisible({ timeout: 20_000 });
+  }
+  await bobCall.getByRole('button', { name: 'Stop sharing screen' }).click();
+  await expect(adaCall.getByTestId('screen_share-remote')).toBeHidden({ timeout: 20_000 });
+
+  // Everyone leaves; the history records it.
+  await cleoCall.getByRole('button', { name: 'Leave call' }).click();
+  await expect(adaCall).toContainText('2 in the call', { timeout: 20_000 });
+  await bobCall.getByRole('button', { name: 'Leave call' }).click();
+  await adaCall.getByRole('button', { name: 'Leave call' }).click();
+  await expect(ada.page.getByRole('log').getByText(/Group video call · \d+:\d\d/)).toBeVisible({
+    timeout: 20_000,
+  });
 });

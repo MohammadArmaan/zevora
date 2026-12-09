@@ -69,9 +69,19 @@ export async function createTestContext(
     images,
     links,
     reset: async () => {
-      await container.prisma.$executeRawUnsafe(
-        'TRUNCATE users, user_profiles, oauth_accounts, devices, auth_sessions, verification_tokens, audit_logs, media_assets, link_previews CASCADE',
-      );
+      // The previous test's sockets may still be flushing writes (presence, call records);
+      // a deadlock with that is harmless, so try again.
+      for (let attempt = 0; ; attempt++) {
+        try {
+          await container.prisma.$executeRawUnsafe(
+            'TRUNCATE users, user_profiles, oauth_accounts, devices, auth_sessions, verification_tokens, audit_logs, media_assets, link_previews CASCADE',
+          );
+          break;
+        } catch (error) {
+          if (attempt >= 4 || !String(error).includes('40P01')) throw error;
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+      }
       await container.redis.flushdb();
       mailer.clear();
       storage.objects.clear();

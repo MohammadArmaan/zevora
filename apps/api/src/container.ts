@@ -24,6 +24,7 @@ import {
 } from './modules/chat/link-preview.js';
 import { MessagesService } from './modules/chat/messages.service.js';
 import { CallsService } from './modules/calls/calls.service.js';
+import { GroupCallsService } from './modules/calls/group-calls.service.js';
 import { MediaService } from './modules/media/media.service.js';
 import { PresenceService } from './modules/presence/presence.service.js';
 import { RealtimeHub } from './modules/realtime/hub.js';
@@ -47,6 +48,7 @@ export interface Container {
   messages: MessagesService;
   media: MediaService;
   calls: CallsService;
+  groupCalls: GroupCallsService;
   presence: PresenceService;
   mailer: Mailer;
   processors: ProcessorRegistry;
@@ -129,6 +131,16 @@ export async function createContainer(
   );
   const messages = new MessagesService(prisma, conversations, hub, storage, linkPreviews, logger);
   const calls = new CallsService(redis, prisma, storage, conversations, messages, hub, env, logger);
+  const groupCalls = new GroupCallsService(
+    redis,
+    prisma,
+    storage,
+    conversations,
+    messages,
+    hub,
+    env,
+    logger,
+  );
   const media = new MediaService(prisma, storage, conversations, logger);
   const presence = new PresenceService(redis, prisma, logger);
 
@@ -162,6 +174,7 @@ export async function createContainer(
     messages,
     media,
     calls,
+    groupCalls,
     presence,
     mailer,
     processors: { email: { processor: emailProcessor(mailer), concurrency: 2 } },

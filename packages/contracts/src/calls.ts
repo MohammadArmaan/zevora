@@ -65,3 +65,27 @@ export const callEndReasonSchema = z.enum([
   'DISCONNECTED',
 ]);
 export type CallEndReason = z.infer<typeof callEndReasonSchema>;
+
+// ── Group calls (LiveKit) ────────────────────────────────────────────────────
+export const groupCallDtoSchema = z.object({
+  id: idSchema,
+  conversationId: idSchema,
+  kind: callKindSchema,
+  startedBy: idSchema,
+  startedAt: z.string(),
+  participantIds: z.array(idSchema),
+});
+export type GroupCallDto = z.infer<typeof groupCallDtoSchema>;
+
+/** Everything the browser needs to join the room: the call plus a short-lived room token. */
+export const groupCallJoinSchema = z.object({
+  call: groupCallDtoSchema,
+  livekit: z.object({ url: z.string(), token: z.string() }),
+});
+export type GroupCallJoin = z.infer<typeof groupCallJoinSchema>;
+
+export const groupCallStartInputSchema = z.object({
+  conversationId: idSchema,
+  kind: callKindSchema,
+});
+export const groupCallConversationInputSchema = z.object({ conversationId: idSchema });

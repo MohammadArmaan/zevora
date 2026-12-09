@@ -15,7 +15,15 @@ import type {
   SendMessageInput,
 } from '../chat';
 import type { AckCallback } from './ack';
-import type { CallDto, CallEndReason, CallMediaState, CallSignal, IceServer } from '../calls';
+import type {
+  CallDto,
+  CallEndReason,
+  CallMediaState,
+  CallSignal,
+  GroupCallDto,
+  GroupCallJoin,
+  IceServer,
+} from '../calls';
 import type { UserSummary } from '../chat';
 
 export interface ClientToServerEvents {
@@ -62,6 +70,21 @@ export interface ClientToServerEvents {
   ) => void;
   'call:media-state': (payload: CallMediaState) => void;
 
+  // Group calls run through LiveKit; these only start, join and leave the room.
+  'groupcall:start': (
+    payload: { conversationId: string; kind: 'VOICE' | 'VIDEO' },
+    ack: AckCallback<GroupCallJoin>,
+  ) => void;
+  'groupcall:join': (payload: { conversationId: string }, ack: AckCallback<GroupCallJoin>) => void;
+  'groupcall:leave': (
+    payload: { conversationId: string },
+    ack: AckCallback<Record<string, never>>,
+  ) => void;
+  'groupcall:state': (
+    payload: { conversationId: string },
+    ack: AckCallback<{ call: GroupCallDto | null }>,
+  ) => void;
+
   'typing:start': (payload: { conversationId: string }) => void;
   'typing:stop': (payload: { conversationId: string }) => void;
 }
@@ -106,6 +129,10 @@ export interface ServerToClientEvents {
   'call:ended': (payload: { callId: string; reason: CallEndReason; durationMs: number }) => void;
   /** Another of your devices took the call: stop ringing here. */
   'call:answered-elsewhere': (payload: { callId: string }) => void;
+  /** A group call started: ring everyone in the group except the starter. */
+  'groupcall:incoming': (payload: { call: GroupCallDto; from: UserSummary }) => void;
+  /** Who is on a group's call changed (`call: null` once it has ended). */
+  'groupcall:updated': (payload: { conversationId: string; call: GroupCallDto | null }) => void;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
