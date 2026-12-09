@@ -4,7 +4,11 @@
  */
 import type {
   ConversationDto,
+  DeleteMessageInput,
+  EditMessageInput,
+  ForwardInput,
   MarkReadInput,
+  ReactInput,
   MessageDto,
   PresenceEntry,
   PresenceState,
@@ -32,6 +36,15 @@ export interface ClientToServerEvents {
     ack: AckCallback<{ message: MessageDto; duplicate: boolean }>,
   ) => void;
   'message:read': (payload: MarkReadInput, ack: AckCallback<{ unreadCount: number }>) => void;
+  /** The device received messages up to `upToSeq` (drives the double grey tick). */
+  'message:delivered': (payload: MarkReadInput, ack: AckCallback<Record<string, never>>) => void;
+  'message:edit': (payload: EditMessageInput, ack: AckCallback<{ message: MessageDto }>) => void;
+  'message:delete': (payload: DeleteMessageInput, ack: AckCallback<Record<string, never>>) => void;
+  'message:react': (payload: ReactInput, ack: AckCallback<{ message: MessageDto }>) => void;
+  'message:forward': (
+    payload: ForwardInput,
+    ack: AckCallback<{ messages: MessageDto[] }>,
+  ) => void;
 
   'typing:start': (payload: { conversationId: string }) => void;
   'typing:stop': (payload: { conversationId: string }) => void;
@@ -54,6 +67,17 @@ export interface ServerToClientEvents {
   /** You were added to a conversation (new DM or group). */
   'conversation:joined': (payload: { conversation: ConversationDto }) => void;
   'message:new': (payload: { message: MessageDto }) => void;
+  /** An edit, a reaction change, or "delete for everyone" (the message arrives as a tombstone). */
+  'message:updated': (payload: { message: MessageDto }) => void;
+  /** "Delete for me": remove this message from this user's devices only. */
+  'message:removed': (payload: { conversationId: string; messageId: string }) => void;
+  /** A member's delivered/read watermarks moved. */
+  'receipt:update': (payload: {
+    conversationId: string;
+    userId: string;
+    deliveredSeq: number;
+    readSeq: number;
+  }) => void;
   /** Keeps unread badges in sync across the user's devices. */
   'unread:changed': (payload: { conversationId: string; unreadCount: number }) => void;
   'typing:update': (payload: { conversationId: string; userId: string; isTyping: boolean }) => void;

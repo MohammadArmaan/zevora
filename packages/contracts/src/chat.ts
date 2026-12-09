@@ -31,6 +31,28 @@ export const MESSAGE_BODY_MAX = 4000;
 export const GROUP_MEMBER_MAX = 256;
 export const GROUP_TITLE_MAX = 80;
 
+/** Edits are allowed shortly after sending; "delete for everyone" a bit longer. */
+export const MESSAGE_EDIT_WINDOW_MS = 15 * 60 * 1000;
+export const MESSAGE_DELETE_EVERYONE_WINDOW_MS = 48 * 60 * 60 * 1000;
+export const FORWARD_MAX_TARGETS = 5;
+export const MENTIONS_MAX = 20;
+
+export const reactionSummarySchema = z.object({
+  emoji: z.string(),
+  userIds: z.array(idSchema),
+});
+export type ReactionSummary = z.infer<typeof reactionSummarySchema>;
+
+/** A small quoted preview of the message being replied to, so bubbles render without extra lookups. */
+export const replyPreviewSchema = z.object({
+  id: idSchema,
+  senderId: idSchema.nullable(),
+  type: messageTypeSchema,
+  body: z.string().nullable(),
+  deletedForEveryone: z.boolean(),
+});
+export type ReplyPreview = z.infer<typeof replyPreviewSchema>;
+
 export const messageDtoSchema = z.object({
   id: idSchema,
   conversationId: idSchema,
@@ -42,6 +64,9 @@ export const messageDtoSchema = z.object({
   metadata: z.record(z.string(), z.unknown()),
   clientMessageId: idSchema,
   replyToMessageId: idSchema.nullable(),
+  replyTo: replyPreviewSchema.nullable(),
+  forwarded: z.boolean(),
+  reactions: z.array(reactionSummarySchema),
   editedAt: z.string().nullable(),
   deletedForEveryone: z.boolean(),
   createdAt: z.string(),
@@ -51,6 +76,9 @@ export type MessageDto = z.infer<typeof messageDtoSchema>;
 export const conversationMemberDtoSchema = z.object({
   user: userSummarySchema,
   role: memberRoleSchema,
+  /** Receipt watermarks: this person has received / read everything up to these sequence numbers. */
+  lastDeliveredSeq: z.number().int().nonnegative(),
+  lastReadSeq: z.number().int().nonnegative(),
 });
 
 export const conversationDtoSchema = z.object({
@@ -104,6 +132,8 @@ export const sendMessageBodySchema = z.object({
   type: z.literal('TEXT').default('TEXT'),
   body: z.string().trim().min(1).max(MESSAGE_BODY_MAX),
   replyToMessageId: idSchema.optional(),
+  /** Users @-mentioned in the body. Validated against conversation members on the server. */
+  mentions: z.array(idSchema).max(MENTIONS_MAX).optional(),
 });
 export type SendMessageBody = z.infer<typeof sendMessageBodySchema>;
 
@@ -111,6 +141,36 @@ export const sendMessageInputSchema = sendMessageBodySchema.extend({
   conversationId: idSchema,
 });
 export type SendMessageInput = z.infer<typeof sendMessageInputSchema>;
+
+export const editMessageInputSchema = z.object({
+  messageId: idSchema,
+  body: z.string().trim().min(1).max(MESSAGE_BODY_MAX),
+});
+export type EditMessageInput = z.infer<typeof editMessageInputSchema>;
+
+export const deleteMessageInputSchema = z.object({
+  messageId: idSchema,
+  scope: z.enum(['me', 'everyone']),
+});
+export type DeleteMessageInput = z.infer<typeof deleteMessageInputSchema>;
+
+/** `emoji: null` removes your reaction. */
+export const reactInputSchema = z.object({
+  messageId: idSchema,
+  emoji: z
+    .string()
+    .min(1)
+    .max(32)
+    .regex(/\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20E3/u, 'Must be an emoji')
+    .nullable(),
+});
+export type ReactInput = z.infer<typeof reactInputSchema>;
+
+export const forwardInputSchema = z.object({
+  messageId: idSchema,
+  conversationIds: z.array(idSchema).min(1).max(FORWARD_MAX_TARGETS),
+});
+export type ForwardInput = z.infer<typeof forwardInputSchema>;
 
 export const listMessagesQuerySchema = z
   .object({

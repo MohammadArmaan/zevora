@@ -14,11 +14,28 @@ import { flattenMessages } from '../cache';
 import { useConversation, useMessages } from '../api';
 import { formatDayLabel, formatLastSeen, isSameDay, titleOf } from '../format';
 import { Composer } from './composer';
-import { MessageBubble, PendingBubble, SystemChip } from './message-bubble';
+import { ForwardDialog } from './forward-dialog';
+import { MessageBubble, PendingBubble, SystemChip, type ReceiptState } from './message-bubble';
 import { TypingDots } from './typing-dots';
 import { UserAvatar } from './user-avatar';
 
 const NEAR_BOTTOM_PX = 120;
+
+/** What the other people in the chat have done with a message of yours. */
+function receiptFor(
+  seq: number,
+  conversation: {
+    members: Array<{ user: { id: string }; lastDeliveredSeq: number; lastReadSeq: number }>;
+  },
+  meId: string,
+): ReceiptState {
+  const others = conversation.members.filter((m) => m.user.id !== meId);
+  if (others.length === 0) return 'sent';
+  // In a group, a tick only advances once everyone has reached that point.
+  if (others.every((m) => m.lastReadSeq >= seq)) return 'read';
+  if (others.every((m) => m.lastDeliveredSeq >= seq)) return 'delivered';
+  return 'sent';
+}
 const EMPTY: never[] = [];
 
 export function ChatThread({ conversationId }: { conversationId: string }) {
@@ -35,6 +52,9 @@ export function ChatThread({ conversationId }: { conversationId: string }) {
   const atBottom = useRef(true);
   const prevHeight = useRef<number | null>(null);
   const [showJump, setShowJump] = useState(false);
+  const [forwarding, setForwarding] = useState<MessageDto | undefined>();
+  const setReplyTarget = useChatStore((s) => s.setReplyTarget);
+  const setEditTarget = useChatStore((s) => s.setEditTarget);
 
   const items = useMemo(() => flattenMessages(messages.data), [messages.data]);
   const lastSeq = items.at(-1)?.seq ?? 0;
@@ -60,12 +80,57 @@ export function ChatThread({ conversationId }: { conversationId: string }) {
   }, [items.length, pending.length, typingIds.length]);
 
   // The page keys this component by conversation id, so every conversation starts fresh at the bottom.
-  // Mark read while the user is actually looking at newer messages.
+  // Mark read whenever the user is actually looking at the newest messages: when something
+  // arrives while the chat is open, and again when the tab/window regains focus.
+  const unreadRef = useRef(unread);
+  const lastSeqRef = useRef(lastSeq);
   useEffect(() => {
-    if (unread > 0 && lastSeq > 0 && document.visibilityState === 'visible' && atBottom.current) {
-      void markRead(queryClient, conversationId, lastSeq);
+    unreadRef.current = unread;
+    lastSeqRef.current = lastSeq;
+  });
+  const markIfViewing = useCallback(() => {
+    if (unreadRef.current > 0 && lastSeqRef.current > 0 && !document.hidden && atBottom.current) {
+      void markRead(queryClient, conversationId, lastSeqRef.current);
     }
-  }, [unread, lastSeq, conversationId, queryClient]);
+  }, [queryClient, conversationId]);
+
+  useEffect(() => {
+    markIfViewing();
+  }, [unread, lastSeq, markIfViewing]);
+
+  useEffect(() => {
+    document.addEventListener('visibilitychange', markIfViewing);
+    window.addEventListener('focus', markIfViewing);
+    return () => {
+      document.removeEventListener('visibilitychange', markIfViewing);
+      window.removeEventListener('focus', markIfViewing);
+    };
+  }, [markIfViewing]);
+
+  const handlers = useMemo(
+    () => ({
+      onReply: (message: MessageDto) => setReplyTarget(conversationId, message),
+      onEdit: (message: MessageDto) => setEditTarget(conversationId, message),
+      onForward: (message: MessageDto) => setForwarding(message),
+    }),
+    [conversationId, setReplyTarget, setEditTarget],
+  );
+
+  /** Scrolls to a quoted message and flashes it; does nothing if it isn't loaded. */
+  const jumpTo = useCallback((messageId: string) => {
+    const el = scroller.current?.querySelector<HTMLElement>(`[data-message-id="${messageId}"]`);
+    if (!el) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.animate(
+      [
+        { backgroundColor: 'color-mix(in oklab, var(--primary) 22%, transparent)' },
+        { backgroundColor: 'transparent' },
+      ],
+      {
+        duration: 1600,
+      },
+    );
+  }, []);
 
   const onScroll = () => {
     const el = scroller.current;
@@ -208,6 +273,9 @@ export function ChatThread({ conversationId }: { conversationId: string }) {
                         meId={me.id}
                         startsRun={startsRun}
                         endsRun={endsRun}
+                        receipt={receiptFor(message.seq, conversation.data, me.id)}
+                        handlers={handlers}
+                        onJump={jumpTo}
                       />
                     ) : null}
                   </div>
@@ -247,7 +315,8 @@ export function ChatThread({ conversationId }: { conversationId: string }) {
         ) : null}
       </div>
 
-      <Composer conversationId={conversationId} onSent={() => scrollToBottom(true)} />
+      <Composer conversation={conversation.data} onSent={() => scrollToBottom(true)} />
+      <ForwardDialog message={forwarding} onClose={() => setForwarding(undefined)} />
     </section>
   );
 }

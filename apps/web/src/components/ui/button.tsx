@@ -11,7 +11,7 @@ const buttonVariants = cva(
         default:
           'bg-primary text-primary-foreground shadow-lg shadow-primary/35 hover:-translate-y-px hover:brightness-110',
         brand:
-          'bg-brand bg-[length:200%_100%] text-white shadow-lg shadow-brand-red/30 hover:-translate-y-px hover:bg-right hover:brightness-105',
+          'bg-brand bg-[length:200%_100%] text-white shadow-lg shadow-brand-b/30 hover:-translate-y-px hover:bg-right hover:brightness-105',
         destructive:
           'bg-destructive text-white shadow-lg shadow-destructive/30 hover:brightness-110 focus-visible:ring-destructive/20 dark:bg-destructive/80 dark:focus-visible:ring-destructive/40',
         outline:

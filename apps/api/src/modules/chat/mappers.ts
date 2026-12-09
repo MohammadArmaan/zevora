@@ -1,11 +1,33 @@
 import type { ConversationDto, MessageDto, UserSummary } from '@zevora/contracts';
-import type { Message } from '@zevora/db';
+import type { Prisma } from '@zevora/db';
 import type { ObjectStorage } from '../../infra/storage.js';
 
 export const AVATAR_URL_TTL_SECONDS = 3600;
 
-export function toMessageDto(row: Message): MessageDto {
+/** Every message query uses this include, so the DTO always has its reply preview and reactions. */
+export const messageInclude = {
+  reactions: { select: { userId: true, emoji: true }, orderBy: { createdAt: 'asc' } },
+  replyTo: {
+    select: { id: true, senderId: true, type: true, body: true, deletedForEveryone: true },
+  },
+} satisfies Prisma.MessageInclude;
+
+export type MessageRow = Prisma.MessageGetPayload<{ include: typeof messageInclude }>;
+
+const REPLY_PREVIEW_MAX = 160;
+
+/** Groups reactions by emoji, keeping the order in which each emoji first appeared. */
+function summariseReactions(reactions: MessageRow['reactions']): MessageDto['reactions'] {
+  const byEmoji = new Map<string, string[]>();
+  for (const { emoji, userId } of reactions) {
+    byEmoji.set(emoji, [...(byEmoji.get(emoji) ?? []), userId]);
+  }
+  return [...byEmoji].map(([emoji, userIds]) => ({ emoji, userIds }));
+}
+
+export function toMessageDto(row: MessageRow): MessageDto {
   const deleted = row.deletedForEveryone;
+  const reply = row.replyTo;
   return {
     id: row.id,
     conversationId: row.conversationId,
@@ -17,6 +39,17 @@ export function toMessageDto(row: Message): MessageDto {
     metadata: deleted ? {} : (row.metadata as Record<string, unknown>),
     clientMessageId: row.clientMessageId,
     replyToMessageId: row.replyToMessageId,
+    replyTo: reply
+      ? {
+          id: reply.id,
+          senderId: reply.senderId,
+          type: reply.type,
+          body: reply.deletedForEveryone ? null : (reply.body?.slice(0, REPLY_PREVIEW_MAX) ?? null),
+          deletedForEveryone: reply.deletedForEveryone,
+        }
+      : null,
+    forwarded: row.forwarded,
+    reactions: deleted ? [] : summariseReactions(row.reactions),
     editedAt: row.editedAt?.toISOString() ?? null,
     deletedForEveryone: deleted,
     createdAt: row.createdAt.toISOString(),

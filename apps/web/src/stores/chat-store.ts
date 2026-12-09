@@ -1,4 +1,4 @@
-import type { PresenceState } from '@zevora/contracts';
+import type { MessageDto, PresenceState } from '@zevora/contracts';
 import { create } from 'zustand';
 
 export type ConnectionStatus = 'connecting' | 'online' | 'offline';
@@ -10,6 +10,7 @@ export interface PendingMessage {
   createdAt: string;
   status: 'sending' | 'failed';
   replyToMessageId?: string | undefined;
+  mentions?: string[] | undefined;
 }
 
 interface PresenceInfo {
@@ -24,7 +25,12 @@ interface ChatState {
   typing: Record<string, string[]>;
   /** Messages the user sent that the server hasn't confirmed yet (or failed to send). */
   pending: Record<string, PendingMessage[]>;
+  /** conversationId → the message being replied to / edited in that conversation's composer. */
+  replyTarget: Record<string, MessageDto | undefined>;
+  editTarget: Record<string, MessageDto | undefined>;
 
+  setReplyTarget: (conversationId: string, message: MessageDto | undefined) => void;
+  setEditTarget: (conversationId: string, message: MessageDto | undefined) => void;
   setConnection: (status: ConnectionStatus) => void;
   setPresence: (entries: Array<{ userId: string } & PresenceInfo>) => void;
   setTyping: (conversationId: string, userId: string, isTyping: boolean) => void;
@@ -39,10 +45,25 @@ const initial = {
   presence: {} as Record<string, PresenceInfo>,
   typing: {} as Record<string, string[]>,
   pending: {} as Record<string, PendingMessage[]>,
+  replyTarget: {} as Record<string, MessageDto | undefined>,
+  editTarget: {} as Record<string, MessageDto | undefined>,
 };
 
 export const useChatStore = create<ChatState>((set) => ({
   ...initial,
+  setReplyTarget: (conversationId, message) =>
+    set((state) => ({
+      replyTarget: { ...state.replyTarget, [conversationId]: message },
+      // Replying and editing are mutually exclusive.
+      editTarget: message ? { ...state.editTarget, [conversationId]: undefined } : state.editTarget,
+    })),
+  setEditTarget: (conversationId, message) =>
+    set((state) => ({
+      editTarget: { ...state.editTarget, [conversationId]: message },
+      replyTarget: message
+        ? { ...state.replyTarget, [conversationId]: undefined }
+        : state.replyTarget,
+    })),
   setConnection: (connection) => set({ connection }),
   setPresence: (entries) =>
     set((state) => {

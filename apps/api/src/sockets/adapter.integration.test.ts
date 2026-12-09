@@ -40,6 +40,8 @@ describe.skipIf(!integrationEnabled)('two API instances behind the Redis adapter
     bob = await makeUser(a, 'bob');
   });
   afterAll(async () => {
+    // Let fire-and-forget adapter publishes (e.g. receipts sent on connect) finish before Redis closes.
+    await new Promise((resolve) => setTimeout(resolve, 300));
     await socketsA?.close();
     await socketsB?.close();
     await a?.close();

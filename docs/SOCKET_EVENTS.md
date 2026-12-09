@@ -87,6 +87,26 @@
 
 **Reconnect & gap recovery:** on `session:ready`, the client calls `GET /api/v1/sync?cursor=<lastSyncAt>`. It returns the conversations changed since then with their `lastSeq`. For each conversation where `local lastSeq < server lastSeq`, it fetches `GET /conversations/:id/messages?afterSeq=`.
 
+### 3b additions (implemented)
+
+Every mutation also has a REST twin that calls the same service method (`PATCH /messages/:id`, `DELETE /messages/:id?scope=me|everyone`, `PUT /messages/:id/reaction`, `POST /messages/:id/forward`).
+
+| Event (C→S)         | Payload                                | Notes                                                                          |
+| ------------------- | -------------------------------------- | ------------------------------------------------------------------------------ |
+| `message:edit`      | `{ messageId, body }`                  | Sender only, TEXT only, within 15 min. Others get `message:updated`.           |
+| `message:delete`    | `{ messageId, scope: 'me'\|'everyone' }` | `everyone`: sender only, within 48 h; content is wiped, a tombstone remains.   |
+| `message:react`     | `{ messageId, emoji \| null }`         | One reaction per person; a new emoji replaces the old; `null` removes it.      |
+| `message:forward`   | `{ messageId, conversationIds[≤5] }`   | All targets are checked first (404 if any isn't yours); nothing is sent on failure. |
+| `message:delivered` | `{ conversationId, upToSeq }`          | Capped at the real last seq; never moves backwards.                            |
+
+| Event (S→C)       | Payload                                               | Notes                                                                 |
+| ----------------- | ----------------------------------------------------- | --------------------------------------------------------------------- |
+| `message:updated` | `{ message }`                                         | Edit, reaction change, or "delete for everyone" tombstone.            |
+| `message:removed` | `{ conversationId, messageId }`                       | "Delete for me": sent only to that user's devices.                    |
+| `receipt:update`  | `{ conversationId, userId, deliveredSeq, readSeq }`   | Drives ticks: ✓ sent, ✓✓ delivered, bright ✓✓ read (groups: everyone).  |
+
+A device that connects marks everything waiting for it as delivered. Mentions are sent as `mentions: userId[]` on `message:send`; the server keeps only current members.
+
 ## 5. Calls (signaling)
 
 | Event                               | Dir                       | Payload                                                                               |

@@ -74,3 +74,55 @@ export function applyMessageToList(queryClient: QueryClient, message: MessageDto
   );
   return true;
 }
+
+/** Replaces a message everywhere it is cached (edit, reaction, tombstone) and in the list preview. */
+export function replaceMessage(queryClient: QueryClient, message: MessageDto) {
+  queryClient.setQueryData<MessagesCache>(keys.messages(message.conversationId), (current) =>
+    current
+      ? {
+          ...current,
+          pages: current.pages.map((page) => ({
+            ...page,
+            items: page.items.map((m) => (m.id === message.id ? message : m)),
+          })),
+        }
+      : current,
+  );
+  patchConversation(queryClient, message.conversationId, (c) =>
+    c.lastMessage?.id === message.id ? { ...c, lastMessage: message } : c,
+  );
+}
+
+/** "Delete for me": drops the message from this device's cache. */
+export function removeMessage(queryClient: QueryClient, conversationId: string, messageId: string) {
+  queryClient.setQueryData<MessagesCache>(keys.messages(conversationId), (current) =>
+    current
+      ? {
+          ...current,
+          pages: current.pages.map((page) => ({
+            ...page,
+            items: page.items.filter((m) => m.id !== messageId),
+          })),
+        }
+      : current,
+  );
+}
+
+/** Moves one member's delivered/read watermarks (drives the ticks on your messages). */
+export function applyReceipt(
+  queryClient: QueryClient,
+  receipt: { conversationId: string; userId: string; deliveredSeq: number; readSeq: number },
+) {
+  patchConversation(queryClient, receipt.conversationId, (c) => ({
+    ...c,
+    members: c.members.map((m) =>
+      m.user.id === receipt.userId
+        ? {
+            ...m,
+            lastDeliveredSeq: Math.max(m.lastDeliveredSeq, receipt.deliveredSeq),
+            lastReadSeq: Math.max(m.lastReadSeq, receipt.readSeq),
+          }
+        : m,
+    ),
+  }));
+}
