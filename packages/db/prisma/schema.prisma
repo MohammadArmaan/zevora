@@ -48,6 +48,35 @@ enum MediaStatus {
   DELETED
 }
 
+enum ConversationType {
+  DIRECT
+  GROUP
+  CHANNEL
+}
+
+enum ConversationContext {
+  PERSONAL
+  PROFESSIONAL
+}
+
+enum MemberRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+enum MessageType {
+  TEXT
+  IMAGE
+  VIDEO
+  AUDIO
+  DOCUMENT
+  VOICE_NOTE
+  LOCATION
+  STICKER
+  SYSTEM
+}
+
 enum VerificationPurpose {
   EMAIL_VERIFY
   PASSWORD_RESET
@@ -74,6 +103,10 @@ model User {
   verificationTokens VerificationToken[]
   auditLogs          AuditLog[]
   mediaAssets        MediaAsset[]
+
+  conversationsCreated Conversation[]       @relation("ConversationCreator")
+  memberships          ConversationMember[]
+  messagesSent         Message[]
 
   @@map("users")
 }
@@ -206,4 +239,88 @@ model MediaAsset {
 
   @@index([ownerId, createdAt])
   @@map("media_assets")
+}
+
+// ── Messaging (Stage 3) ─────────────────────────────────────────────────────
+
+model Conversation {
+  id            String              @id @default(uuid(7)) @db.Uuid
+  type          ConversationType
+  context       ConversationContext @default(PERSONAL)
+  title         String?
+  description   String?
+  /// "<minUserId>:<maxUserId>" for DIRECT conversations. UNIQUE, so two people never get two DMs.
+  directKey     String?             @unique @map("direct_key")
+  /// Highest message sequence number so far. Incremented inside the send transaction; the row
+  /// lock this takes serialises concurrent sends per conversation and gives gap-free ordering.
+  lastSeq       BigInt              @default(0) @map("last_seq")
+  lastMessageAt DateTime?           @map("last_message_at") @db.Timestamptz(3)
+  settings      Json                @default("{}")
+  createdById   String              @map("created_by_id") @db.Uuid
+  createdAt     DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt     DateTime?           @map("deleted_at") @db.Timestamptz(3)
+
+  createdBy User                 @relation("ConversationCreator", fields: [createdById], references: [id])
+  members   ConversationMember[]
+  messages  Message[]
+
+  @@index([lastMessageAt(sort: Desc)])
+  @@index([updatedAt])
+  @@map("conversations")
+}
+
+model ConversationMember {
+  conversationId   String     @map("conversation_id") @db.Uuid
+  userId           String     @map("user_id") @db.Uuid
+  role             MemberRole @default(MEMBER)
+  joinedAt         DateTime   @default(now()) @map("joined_at") @db.Timestamptz(3)
+  leftAt           DateTime?  @map("left_at") @db.Timestamptz(3)
+  /// History visibility starts after this sequence number (people added later don't see older messages).
+  joinedAtSeq      BigInt     @default(0) @map("joined_at_seq")
+  /// Receipt watermarks instead of one row per message per member.
+  lastDeliveredSeq BigInt     @default(0) @map("last_delivered_seq")
+  lastReadSeq      BigInt     @default(0) @map("last_read_seq")
+  unreadCount      Int        @default(0) @map("unread_count")
+  mutedUntil       DateTime?  @map("muted_until") @db.Timestamptz(3)
+  archivedAt       DateTime?  @map("archived_at") @db.Timestamptz(3)
+  pinnedAt         DateTime?  @map("pinned_at") @db.Timestamptz(3)
+  clearedAtSeq     BigInt     @default(0) @map("cleared_at_seq")
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([conversationId, userId])
+  @@index([userId, leftAt])
+  @@index([userId, pinnedAt])
+  @@map("conversation_members")
+}
+
+model Message {
+  id                 String      @id @default(uuid(7)) @db.Uuid
+  conversationId     String      @map("conversation_id") @db.Uuid
+  seq                BigInt
+  /// Null for SYSTEM messages.
+  senderId           String?     @map("sender_id") @db.Uuid
+  type               MessageType
+  body               String?
+  metadata           Json        @default("{}")
+  /// Idempotency key from the sender: retrying a send never creates a second message.
+  clientMessageId    String      @map("client_message_id") @db.Uuid
+  replyToMessageId   String?     @map("reply_to_message_id") @db.Uuid
+  editedAt           DateTime?   @map("edited_at") @db.Timestamptz(3)
+  deletedAt          DateTime?   @map("deleted_at") @db.Timestamptz(3)
+  deletedForEveryone Boolean     @default(false) @map("deleted_for_everyone")
+  createdAt          DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       User?        @relation(fields: [senderId], references: [id], onDelete: SetNull)
+  replyTo      Message?     @relation("MessageReplies", fields: [replyToMessageId], references: [id], onDelete: SetNull)
+  replies      Message[]    @relation("MessageReplies")
+
+  @@unique([conversationId, seq])
+  @@unique([senderId, clientMessageId])
+  @@index([conversationId, createdAt(sort: Desc)])
+  @@map("messages")
 }

@@ -54,6 +54,13 @@ const envSchema = z.object({
   /** Run BullMQ workers inside the API process (free tier: no separate worker service). */
   RUN_WORKER_IN_PROCESS: z.stringbool().default(false),
 
+  /**
+   * Fan Socket.IO events out through Redis so several API instances behave as one.
+   * Not needed for a single instance (the free tier) and it costs Upstash commands, so it
+   * is off by default. Turn it on when running more than one instance.
+   */
+  SOCKET_REDIS_ADAPTER: z.stringbool().default(false),
+
   SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().min(1_000).default(25_000),
 
   // ── Auth ──────────────────────────────────────────────────────────────────

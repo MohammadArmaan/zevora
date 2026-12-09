@@ -47,6 +47,11 @@ export class TokenService {
   }
 
   async verify(token: string): Promise<AuthContext> {
+    return (await this.inspect(token)).context;
+  }
+
+  /** Like `verify`, plus the token's expiry (epoch seconds) for long-lived connections. */
+  async inspect(token: string): Promise<{ context: AuthContext; exp: number }> {
     try {
       const { payload } = await jwtVerify(token, this.publicKey, {
         algorithms: [ALG],
@@ -60,7 +65,10 @@ export class TokenService {
       ) {
         throw new AppError('UNAUTHENTICATED', 'Malformed access token');
       }
-      return { userId: payload.sub, sessionId: payload.sid, deviceId: payload.did };
+      return {
+        context: { userId: payload.sub, sessionId: payload.sid, deviceId: payload.did },
+        exp: payload.exp ?? 0,
+      };
     } catch (error) {
       if (error instanceof AppError) throw error;
       if (error instanceof joseErrors.JWTExpired) {

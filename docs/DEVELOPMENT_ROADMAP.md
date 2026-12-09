@@ -31,6 +31,19 @@ Register/login/logout, argon2id, JWT + rotating refresh with reuse detection, em
 
 ## Stage 3 — Realtime messaging (largest stage; split into 3a–3c)
 
+**Status: 3a implemented (awaiting review). 3b and 3c not started.**
+
+3a delivered: Socket.IO gateway with handshake auth and token refresh; presence (multi-device, privacy-aware); DM and group conversations; send with per-conversation `seq` and idempotency; history pagination; gap sync; chat UI (list, thread, composer); UI redesign (violet → red → orange glass theme, light/dark) and a GSAP landing page. Typing and basic read/unread were pulled forward from 3b. Tests: 135 API tests (`TEST_INTEGRATION=1`), 7 Playwright flows including a two-browser chat.
+
+Decisions worth knowing:
+
+- A DM is invisible to the other person until its first message; that message makes it appear for them live.
+- People are found by **exact username only** (no directory browsing).
+- Membership failures return 404, never 403, so conversation ids cannot be probed.
+- `SOCKET_REDIS_ADAPTER` (default `false`) turns on the Redis adapter for multi-instance. It is off by default because presence heartbeats cost Upstash free-tier commands.
+- Set `NEXT_PUBLIC_SOCKET_URL` on Vercel to the Render API origin; the socket connects directly (it does not go through the Next.js proxy).
+
+
 - **3a:** Socket gateway, handshake auth, Redis adapter, rate limiter, presence (multi-device), conversations (DM/group), message send with seq + idempotency, history pagination, chat UI (list, thread, composer, virtualized list).
 - **3b:** Receipts (watermarks), unread counts, typing, reconnection + gap sync, edit/delete/reply/forward/react, pins/stars.
 - **3c:** Group admin, invite links, blocks, keyword search (FTS), Web Push for offline users, notifications.

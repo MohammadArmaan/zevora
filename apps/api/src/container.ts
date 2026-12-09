@@ -16,6 +16,10 @@ import { TokenService } from './modules/auth/token.service.js';
 import { HealthService } from './modules/health/health.service.js';
 import { BullEmailQueue, emailProcessor, type EmailQueue } from './modules/mail/email-queue.js';
 import { HttpImageFetcher, type ImageFetcher } from './modules/users/remote-image.js';
+import { ConversationsService } from './modules/chat/conversations.service.js';
+import { MessagesService } from './modules/chat/messages.service.js';
+import { PresenceService } from './modules/presence/presence.service.js';
+import { RealtimeHub } from './modules/realtime/hub.js';
 import { UsersService } from './modules/users/users.service.js';
 
 export interface Container {
@@ -31,6 +35,10 @@ export interface Container {
   auth: AuthService;
   google: GoogleAuthService;
   users: UsersService;
+  hub: RealtimeHub;
+  conversations: ConversationsService;
+  messages: MessagesService;
+  presence: PresenceService;
   mailer: Mailer;
   processors: ProcessorRegistry;
   dispose: () => Promise<void>;
@@ -101,6 +109,11 @@ export async function createContainer(
   );
   const google = new GoogleAuthService(prisma, redis, sessions, audit, logger, googleClient, users);
 
+  const hub = new RealtimeHub();
+  const conversations = new ConversationsService(prisma, storage, hub, logger);
+  const messages = new MessagesService(prisma, conversations, hub, logger);
+  const presence = new PresenceService(redis, prisma, logger);
+
   const health = new HealthService(
     [
       { name: 'database', check: () => prisma.$queryRaw`SELECT 1` },
@@ -126,6 +139,10 @@ export async function createContainer(
     auth,
     google,
     users,
+    hub,
+    conversations,
+    messages,
+    presence,
     mailer,
     processors: { email: { processor: emailProcessor(mailer), concurrency: 2 } },
     dispose: async () => {

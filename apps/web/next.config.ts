@@ -12,6 +12,7 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   poweredByHeader: false,
+  devIndicators: { position: 'top-right' },
   transpilePackages: ['@zevora/contracts'],
   turbopack: {
     rules: {

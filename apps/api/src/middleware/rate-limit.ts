@@ -37,4 +37,13 @@ export const RULES = {
   passwordChange: { name: 'pw-change', limit: 5, windowMs: 900_000 },
   usernameCheck: { name: 'username-check', limit: 60, windowMs: 60_000 },
   avatarUpload: { name: 'avatar', limit: 10, windowMs: 3_600_000 },
+  userSearch: { name: 'user-search', limit: 30, windowMs: 60_000 },
+  conversationCreate: { name: 'conv-create', limit: 20, windowMs: 3_600_000 },
+  // Realtime (docs/SOCKET_EVENTS.md §8)
+  socketConnectIp: { name: 'ws-connect-ip', limit: 20, windowMs: 60_000 },
+  socketConnectUser: { name: 'ws-connect-user', limit: 10, windowMs: 60_000 },
+  messageSend: { name: 'msg-send', limit: 30, windowMs: 10_000 },
+  messageSendConversation: { name: 'msg-send-conv', limit: 5, windowMs: 1_000 },
+  presenceSubscribe: { name: 'presence-sub', limit: 10, windowMs: 60_000 },
+  markRead: { name: 'mark-read', limit: 60, windowMs: 10_000 },
 } satisfies Record<string, RateLimitRule>;

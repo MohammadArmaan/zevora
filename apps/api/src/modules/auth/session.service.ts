@@ -53,6 +53,13 @@ export class SessionService {
     private readonly env: Pick<Env, 'REFRESH_TOKEN_TTL_DAYS' | 'ACCESS_TOKEN_TTL_SECONDS'>,
   ) {}
 
+  private readonly revokedListeners: Array<(familyIds: string[]) => void> = [];
+
+  /** Lets other modules (the realtime gateway) react the moment sessions are revoked. */
+  onRevoked(listener: (familyIds: string[]) => void): void {
+    this.revokedListeners.push(listener);
+  }
+
   private refreshExpiry(): Date {
     return new Date(Date.now() + this.env.REFRESH_TOKEN_TTL_DAYS * 24 * 3600 * 1000);
   }
@@ -255,6 +262,13 @@ export class SessionService {
   }
 
   private async markRevoked(familyIds: string[]): Promise<void> {
+    for (const listener of this.revokedListeners) {
+      try {
+        listener(familyIds);
+      } catch (error) {
+        this.logger.error({ err: error }, 'session revocation listener failed');
+      }
+    }
     // Must outlive any access token already issued for these families.
     const ttl = this.env.ACCESS_TOKEN_TTL_SECONDS + 60;
     try {

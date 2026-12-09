@@ -1,13 +1,62 @@
 /**
  * Typed Socket.IO event maps. Event names exist ONLY here (see docs/SOCKET_EVENTS.md).
- * Domains are added stage by stage; Stage 3 introduces messaging and presence events.
+ * Every client→server mutation resolves through an ack (`Ack<T>`).
  */
-// eslint-disable-next-line @typescript-eslint/no-empty-object-type
-export interface ClientToServerEvents {}
+import type {
+  ConversationDto,
+  MarkReadInput,
+  MessageDto,
+  PresenceEntry,
+  PresenceState,
+  SendMessageInput,
+} from '../chat';
+import type { AckCallback } from './ack';
+
+export interface ClientToServerEvents {
+  'auth:refresh': (payload: { token: string }, ack: AckCallback<Record<string, never>>) => void;
+
+  'presence:update': (payload: { state: 'online' | 'away' }) => void;
+  'presence:subscribe': (
+    payload: { userIds: string[] },
+    ack: AckCallback<{ users: PresenceEntry[] }>,
+  ) => void;
+  'presence:unsubscribe': (payload: { userIds: string[] }) => void;
+
+  'conversation:join': (
+    payload: { conversationId: string },
+    ack: AckCallback<{ lastSeq: number }>,
+  ) => void;
+
+  'message:send': (
+    payload: SendMessageInput,
+    ack: AckCallback<{ message: MessageDto; duplicate: boolean }>,
+  ) => void;
+  'message:read': (payload: MarkReadInput, ack: AckCallback<{ unreadCount: number }>) => void;
+
+  'typing:start': (payload: { conversationId: string }) => void;
+  'typing:stop': (payload: { conversationId: string }) => void;
+}
 
 export interface ServerToClientEvents {
-  'session:ready': (payload: { userId: string; serverTime: string }) => void;
+  'session:ready': (payload: {
+    userId: string;
+    serverTime: string;
+    joinedConversationCount: number;
+  }) => void;
   'session:revoked': (payload: { reason: string }) => void;
+
+  'presence:changed': (payload: {
+    userId: string;
+    state: PresenceState;
+    lastSeenAt?: string;
+  }) => void;
+
+  /** You were added to a conversation (new DM or group). */
+  'conversation:joined': (payload: { conversation: ConversationDto }) => void;
+  'message:new': (payload: { message: MessageDto }) => void;
+  /** Keeps unread badges in sync across the user's devices. */
+  'unread:changed': (payload: { conversationId: string; unreadCount: number }) => void;
+  'typing:update': (payload: { conversationId: string; userId: string; isTyping: boolean }) => void;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
@@ -17,4 +66,6 @@ export interface SocketData {
   userId: string;
   sessionId: string;
   deviceId: string;
+  /** Access-token expiry (epoch seconds); sockets outlive tokens by a grace period. */
+  tokenExp: number;
 }

@@ -5,6 +5,7 @@ import { startKeepAlive } from './infra/keep-alive.js';
 import { createRedis } from './infra/redis.js';
 import { createShutdown } from './infra/shutdown.js';
 import { startWorkers } from './jobs/workers.js';
+import { attachGateway } from './sockets/gateway.js';
 
 const container = await createContainer();
 const { env, logger, health } = container;
@@ -16,6 +17,8 @@ const server = createServer(app);
 // Must exceed the idle timeout of the proxy in front of us (Render / ingress) to avoid 502s.
 server.keepAliveTimeout = 65_000;
 server.headersTimeout = 66_000;
+
+const gateway = attachGateway(server, container);
 
 server.listen(env.PORT, () => {
   logger.info({ port: env.PORT, env: env.NODE_ENV }, 'api listening');
@@ -35,12 +38,9 @@ const workers = queueConnection
 
 shutdown.register('mark-not-ready', () => health.markShuttingDown());
 shutdown.register('stop-keep-alive', stopKeepAlive);
-shutdown.register('close-http', async () => {
-  await new Promise<void>((resolve, reject) => {
-    server.close((error) => (error ? reject(error) : resolve()));
-    server.closeIdleConnections();
-  });
-});
+// Closing Socket.IO also closes the HTTP server; clients reconnect to a healthy instance
+// and recover missed messages through /sync.
+shutdown.register('close-http-and-sockets', gateway.close);
 shutdown.register('close-workers', async () => {
   await workers?.close();
   await queueConnection?.quit();

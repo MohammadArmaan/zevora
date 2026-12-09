@@ -7,11 +7,17 @@ import type { Container } from './container.js';
 import { requireAuth } from './middleware/auth.js';
 import { errorHandler, notFoundHandler } from './middleware/errors.js';
 import { authRouter } from './modules/auth/auth.routes.js';
+import { chatRouter } from './modules/chat/chat.routes.js';
 import { healthRouter } from './modules/health/health.routes.js';
 import { usersRouter } from './modules/users/users.routes.js';
 
 export type AppDependencies = Pick<Container, 'env' | 'logger' | 'health' | 'allowedOrigins'> &
-  Partial<Pick<Container, 'auth' | 'google' | 'sessions' | 'tokens' | 'limiter' | 'users'>>;
+  Partial<
+    Pick<
+      Container,
+      'auth' | 'google' | 'sessions' | 'tokens' | 'limiter' | 'users' | 'conversations' | 'messages'
+    >
+  >;
 
 const SAFE_REQUEST_ID = /^[A-Za-z0-9._-]{8,128}$/;
 
@@ -67,8 +73,8 @@ export function createApp(deps: AppDependencies): Express {
   app.use('/health', healthRouter(health));
 
   const v1 = express.Router();
-  const { auth, google, sessions, tokens, limiter, users } = deps;
-  if (auth && google && sessions && tokens && limiter && users) {
+  const { auth, google, sessions, tokens, limiter, users, conversations, messages } = deps;
+  if (auth && google && sessions && tokens && limiter && users && conversations && messages) {
     const authenticate = requireAuth(tokens, sessions);
     v1.use(
       '/auth',
@@ -84,6 +90,7 @@ export function createApp(deps: AppDependencies): Express {
       }),
     );
     v1.use(usersRouter({ env, users, limiter, requireAuth: authenticate }));
+    v1.use(chatRouter({ conversations, messages, users, limiter, requireAuth: authenticate }));
   }
   app.use('/api/v1', v1);
 

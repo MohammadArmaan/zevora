@@ -1,7 +1,7 @@
 'use client';
 
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, type ReactNode } from 'react';
+import { Suspense, useEffect, type ReactNode } from 'react';
 import { useAuthStore } from '@/stores/auth-store';
 import { useMe } from './api';
 
@@ -25,7 +25,7 @@ function FullPageSpinner() {
  * Use it inside a page, never around `{children}` in a layout: a layout that withholds
  * `{children}` drops the page segment, which breaks Next's instant-navigation checks.
  */
-export function RequireAuth({
+function Guard({
   children,
   allowIncompleteOnboarding = false,
 }: {
@@ -67,5 +67,14 @@ export function GuestOnly({ children }: { children: ReactNode }) {
         <FullPageSpinner />
       </div>
     </>
+  );
+}
+
+export function RequireAuth(props: { children: ReactNode; allowIncompleteOnboarding?: boolean }) {
+  // usePathname is request-time data; the boundary lets the surrounding shell prerender.
+  return (
+    <Suspense fallback={<FullPageSpinner />}>
+      <Guard {...props} />
+    </Suspense>
   );
 }

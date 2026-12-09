@@ -1,9 +1,11 @@
 'use client';
 
-import { Home, LogOut, Settings, ShieldCheck } from 'lucide-react';
+import { LogOut, MessageCircle, Settings, ShieldCheck } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import type { ReactNode } from 'react';
+import { Suspense, type ReactNode } from 'react';
+import { LogoMark } from '@/components/brand/logo';
+import { ThemeToggle } from '@/components/theme-toggle';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import {
   DropdownMenu,
@@ -14,80 +16,164 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useLogout, useMe } from '@/features/auth/api';
+import { useConversations } from '@/features/chat/api';
 import { initials } from '@/features/settings/avatar-uploader';
 import { cn } from '@/lib/utils';
 
-// Only features that exist are listed; Chats, Calls, Calendar and AI join as their stages land.
+// Only features that exist are listed; Calls, Calendar and AI join as their stages land.
 const NAV = [
-  { href: '/app', label: 'Home', icon: Home },
-  { href: '/app/settings', label: 'Profile', icon: Settings },
-  { href: '/app/settings/security', label: 'Security', icon: ShieldCheck },
+  {
+    href: '/app',
+    label: 'Chats',
+    icon: MessageCircle,
+    match: (p: string) => p === '/app' || p.startsWith('/app/c/'),
+  },
+  {
+    href: '/app/settings',
+    label: 'Profile',
+    icon: Settings,
+    match: (p: string) => p === '/app/settings',
+  },
+  {
+    href: '/app/settings/security',
+    label: 'Security',
+    icon: ShieldCheck,
+    match: (p: string) => p.startsWith('/app/settings/security'),
+  },
 ];
 
-export function AppShell({ children }: { children: ReactNode }) {
+function useTotalUnread() {
+  const conversations = useConversations().data;
+  return conversations?.reduce((sum, c) => sum + c.unreadCount, 0) ?? 0;
+}
+
+function RailNav({ totalUnread }: { totalUnread: number }) {
   const pathname = usePathname();
+  return (
+    <nav aria-label="Main" className="flex flex-1 flex-col items-center gap-2">
+      {NAV.map(({ href, label, icon: Icon, match }) => {
+        const active = match(pathname);
+        return (
+          <Link
+            key={href}
+            href={href}
+            aria-label={label}
+            title={label}
+            aria-current={active ? 'page' : undefined}
+            className={cn(
+              'relative grid size-12 place-items-center rounded-2xl text-muted-foreground transition-all hover:text-foreground',
+              active ? 'bg-brand text-white shadow-lg shadow-brand-red/30' : 'hover:bg-accent/60',
+            )}
+          >
+            <Icon className="size-5" aria-hidden />
+            {href === '/app' && totalUnread > 0 ? (
+              <span className="absolute -top-1 -right-1 grid h-5 min-w-5 place-items-center rounded-full bg-foreground px-1 text-[10px] font-bold text-background">
+                {totalUnread > 99 ? '99+' : totalUnread}
+              </span>
+            ) : null}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+function MobileNav({
+  totalUnread,
+  signedIn,
+  onSignOut,
+}: {
+  totalUnread: number;
+  signedIn: boolean;
+  onSignOut: () => void;
+}) {
+  const pathname = usePathname();
+  return (
+    <nav
+      aria-label="Main"
+      className="glass-strong z-10 flex items-center justify-around border-t px-2 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] md:hidden"
+    >
+      {NAV.map(({ href, label, icon: Icon, match }) => {
+        const active = match(pathname);
+        return (
+          <Link
+            key={href}
+            href={href}
+            aria-current={active ? 'page' : undefined}
+            className={cn(
+              'relative flex flex-col items-center gap-0.5 rounded-2xl px-5 py-1.5 text-[11px] font-medium',
+              active ? 'text-primary' : 'text-muted-foreground',
+            )}
+          >
+            <Icon className="size-5" aria-hidden />
+            {label}
+            {href === '/app' && totalUnread > 0 ? (
+              <span className="absolute top-0 right-3 grid h-4 min-w-4 place-items-center rounded-full bg-brand px-1 text-[9px] font-bold text-white">
+                {totalUnread > 99 ? '99+' : totalUnread}
+              </span>
+            ) : null}
+          </Link>
+        );
+      })}
+      {signedIn ? (
+        <button
+          onClick={onSignOut}
+          className="flex flex-col items-center gap-0.5 px-5 py-1.5 text-[11px] font-medium text-muted-foreground"
+        >
+          <LogOut className="size-5" aria-hidden /> Sign out
+        </button>
+      ) : null}
+    </nav>
+  );
+}
+
+export function AppShell({ children }: { children: ReactNode }) {
   const me = useMe().data;
   const logout = useLogout();
+  const totalUnread = useTotalUnread();
 
   return (
-    <div className="flex min-h-screen flex-col md:flex-row">
-      <aside className="flex items-center justify-between border-b px-4 py-3 md:w-60 md:flex-col md:items-stretch md:justify-start md:gap-6 md:border-r md:border-b-0 md:py-6">
-        <Link href="/app" className="text-lg font-semibold tracking-tight md:px-2">
-          Zevora
+    <div className="flex h-dvh flex-col md:flex-row">
+      <aside className="glass-strong z-10 hidden w-[76px] shrink-0 flex-col items-center gap-6 border-r py-5 md:flex">
+        <Link href="/app" aria-label="Zevora home">
+          <LogoMark />
         </Link>
-        <nav aria-label="Main" className="hidden gap-1 md:grid">
-          {NAV.map(({ href, label, icon: Icon }) => (
-            <Link
-              key={href}
-              href={href}
-              aria-current={pathname === href ? 'page' : undefined}
-              className={cn(
-                'flex items-center gap-3 rounded-md px-2 py-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground',
-                pathname === href && 'bg-muted font-medium text-foreground',
-              )}
+        <Suspense fallback={<div className="flex-1" />}>
+          <RailNav totalUnread={totalUnread} />
+        </Suspense>
+        <ThemeToggle />
+        {me ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              aria-label="Account menu"
+              className="rounded-full outline-offset-2"
             >
-              <Icon className="size-4" aria-hidden /> {label}
-            </Link>
-          ))}
-        </nav>
-        <div className="md:mt-auto">
-          {me ? (
-            <DropdownMenu>
-              <DropdownMenuTrigger className="flex items-center gap-2 rounded-md p-1 text-left hover:bg-muted md:w-full md:px-2">
-                <Avatar className="size-8">
-                  {me.profile.avatarUrl ? <AvatarImage src={me.profile.avatarUrl} alt="" /> : null}
-                  <AvatarFallback>{initials(me.profile.displayName)}</AvatarFallback>
-                </Avatar>
-                <span className="hidden min-w-0 md:block">
-                  <span className="block truncate text-sm font-medium">
-                    {me.profile.displayName}
-                  </span>
-                  <span className="block truncate text-xs text-muted-foreground">
-                    @{me.username}
-                  </span>
+              <Avatar className="size-10">
+                {me.profile.avatarUrl ? <AvatarImage src={me.profile.avatarUrl} alt="" /> : null}
+                <AvatarFallback>{initials(me.profile.displayName)}</AvatarFallback>
+              </Avatar>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent side="right" align="end" className="w-56">
+              <DropdownMenuLabel className="font-normal">
+                <span className="block truncate font-semibold text-foreground">
+                  {me.profile.displayName}
                 </span>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-56">
-                <DropdownMenuLabel className="truncate font-normal text-muted-foreground">
-                  {me.email}
-                </DropdownMenuLabel>
-                <DropdownMenuSeparator />
-                {NAV.map(({ href, label, icon: Icon }) => (
-                  <DropdownMenuItem key={href} asChild className="md:hidden">
-                    <Link href={href}>
-                      <Icon className="size-4" /> {label}
-                    </Link>
-                  </DropdownMenuItem>
-                ))}
-                <DropdownMenuItem onSelect={() => logout.mutate()} disabled={logout.isPending}>
-                  <LogOut className="size-4" /> Sign out
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          ) : null}
-        </div>
+                <span className="block truncate text-xs text-muted-foreground">@{me.username}</span>
+              </DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => logout.mutate()} disabled={logout.isPending}>
+                <LogOut className="size-4" /> Sign out
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : null}
       </aside>
-      <main className="flex-1 px-4 py-6 md:px-10 md:py-10">{children}</main>
+
+      <main className="min-h-0 min-w-0 flex-1 overflow-y-auto">{children}</main>
+
+      <Suspense fallback={null}>
+        <MobileNav totalUnread={totalUnread} signedIn={!!me} onSignOut={() => logout.mutate()} />
+      </Suspense>
     </div>
   );
 }

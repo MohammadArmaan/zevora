@@ -1,7 +1,12 @@
 import type { ReactNode } from 'react';
 import { AppShell } from '@/components/layout/app-shell';
+import { ChatProvider } from '@/features/chat/chat-provider';
 
 // Always renders `{children}`; each page guards itself with <RequireAuth>.
 export default function AppLayout({ children }: { children: ReactNode }) {
-  return <AppShell>{children}</AppShell>;
+  return (
+    <ChatProvider>
+      <AppShell>{children}</AppShell>
+    </ChatProvider>
+  );
 }
