@@ -31,7 +31,9 @@ Register/login/logout, argon2id, JWT + rotating refresh with reuse detection, em
 
 ## Stage 3 — Realtime messaging (largest stage; split into 3a–3c)
 
-**Status: 3a committed. 3b implemented (reactions, replies, edit/delete, forward, mentions, emoji, receipts), awaiting review. Next: 3c media, 3d personalisation/settings, then status + channels (Stage 4) and calls (Stage 5).**
+**Status: 3a and 3b committed and pushed. 3c implemented (photos, video, voice notes, audio, documents, location, link previews), awaiting review. Next: 3d personalisation/settings, then status + channels (Stage 4) and calls (Stage 5).**
+
+3c delivered: uploads through the API with magic-byte type detection (executables blocked), images re-encoded to WebP with EXIF stripped, signed 12 h URLs refreshed on demand, albums, lightbox, document cards, audio and voice-note recorder, static location card (no map tiles, so coordinates never reach a tile server), SSRF-safe server-side Open Graph link previews with the image re-hosted, forwarding shares files by reference. Tests: 228 API tests, 10 Playwright flows. Also in 3c: camera capture (photo and video), place search for locations, shared contacts, polls, events with RSVP, and saving photos/videos/documents to the device. Tests: 240 API tests, 11 Playwright flows. Known follow-ups: cleanup job for uploads never attached to a message; voice recording and link cards are covered by API tests and manual checks, not Playwright; document download links are not auto-refreshed after expiry.
 
 3a delivered: Socket.IO gateway with handshake auth and token refresh; presence (multi-device, privacy-aware); DM and group conversations; send with per-conversation `seq` and idempotency; history pagination; gap sync; chat UI (list, thread, composer); UI redesign (violet → red → orange glass theme, light/dark) and a GSAP landing page. Typing and basic read/unread were pulled forward from 3b. Tests: 135 API tests (`TEST_INTEGRATION=1`), 7 Playwright flows including a two-browser chat.
 

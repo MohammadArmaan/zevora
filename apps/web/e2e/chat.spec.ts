@@ -199,3 +199,151 @@ test('emoji picker and @mentions in a group', async ({ browser }) => {
   await ada.context.close();
   await bob.context.close();
 });
+
+// A 1×1 red PNG: small, valid, and re-encodable by the server's image pipeline.
+const TINY_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+test('photos, documents and location', async ({ browser }) => {
+  const ada = await signUp(browser, 'Ada');
+  const bob = await signUp(browser, 'Bob');
+  await ada.context.grantPermissions(['geolocation']);
+  await ada.context.setGeolocation({ latitude: 12.9716, longitude: 77.5946, accuracy: 20 });
+
+  await startChatWith(ada.page, bob.username);
+  const adaLog = ada.page.getByRole('log');
+
+  // Photo with a caption: shows locally right away, then as the server's copy.
+  await ada.page.getByLabel('Choose photos or videos').setInputFiles({
+    name: 'dot.png',
+    mimeType: 'image/png',
+    buffer: TINY_PNG,
+  });
+  await expect(ada.page.getByRole('img', { name: 'dot.png' })).toBeVisible();
+  await ada.page.getByLabel('Message', { exact: true }).fill('look at this');
+  await ada.page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(adaLog.getByText('look at this')).toBeVisible();
+  await expect(adaLog.getByRole('button', { name: 'Open photo' })).toBeVisible();
+
+  // A text document becomes a download card.
+  await ada.page.getByRole('button', { name: 'Attach' }).click();
+  await ada.page.getByLabel('Choose documents').setInputFiles({
+    name: 'notes.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('remember the milk'),
+  });
+  await ada.page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(adaLog.getByText('notes.txt')).toBeVisible();
+
+  // Location is previewed in the tray first, then sent as a card with coordinates.
+  await ada.page.getByRole('button', { name: 'Attach' }).click();
+  await ada.page.getByRole('button', { name: 'Location' }).click();
+  await ada.page.getByRole('button', { name: 'Send my current location' }).click();
+  await expect(ada.page.getByText('Current location')).toBeVisible();
+  await ada.page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(adaLog.getByText('12.97160, 77.59460')).toBeVisible();
+
+  // Bob sees all three, and the list preview reads like WhatsApp's.
+  await bob.page
+    .getByRole('navigation', { name: 'Conversations' })
+    .getByRole('link', { name: /Ada/ })
+    .click();
+  const bobLog = bob.page.getByRole('log');
+  await expect(bobLog.getByRole('button', { name: 'Open photo' })).toBeVisible();
+  await expect(bobLog.getByText('look at this')).toBeVisible();
+  await expect(bobLog.getByText('notes.txt')).toBeVisible();
+  await expect(bobLog.getByText('12.97160, 77.59460')).toBeVisible();
+
+  // The photo opens in a viewer.
+  await bobLog.getByRole('button', { name: 'Open photo' }).click();
+  await expect(bob.page.getByRole('dialog', { name: 'Media viewer' })).toBeVisible();
+  await bob.page.keyboard.press('Escape');
+
+  await ada.context.close();
+  await bob.context.close();
+});
+
+test('polls, events, contacts and saving a photo', async ({ browser }) => {
+  const ada = await signUp(browser, 'Ada');
+  const bob = await signUp(browser, 'Bob');
+  const cleo = await signUp(browser, 'Cleo');
+
+  // Ada chats with Cleo first so Cleo is in her contacts, then with Bob.
+  await startChatWith(ada.page, cleo.username);
+  await ada.page.getByLabel('Message', { exact: true }).fill('hi cleo');
+  await ada.page.getByLabel('Message', { exact: true }).press('Enter');
+  await expect(ada.page.getByRole('log').getByText('hi cleo')).toBeVisible();
+  await ada.page.goto('/app');
+  await startChatWith(ada.page, bob.username);
+  const adaLog = ada.page.getByRole('log');
+
+  // Poll
+  await ada.page.getByRole('button', { name: 'Attach' }).click();
+  await ada.page.getByRole('button', { name: 'Poll' }).click();
+  await ada.page.getByLabel('Question').fill('Lunch?');
+  await ada.page.getByLabel('Option 1').fill('Pizza');
+  await ada.page.getByLabel('Option 2').fill('Sushi');
+  await ada.page.getByRole('button', { name: 'Send poll' }).click();
+  await expect(adaLog.getByText('Lunch?')).toBeVisible();
+
+  // Event
+  await ada.page.getByRole('button', { name: 'Attach' }).click();
+  await ada.page.getByRole('button', { name: 'Event' }).click();
+  await ada.page.getByLabel('Event name').fill('Launch party');
+  await ada.page.getByLabel('Date and time').fill('2030-05-01T18:30');
+  await ada.page.getByRole('button', { name: 'Send event' }).click();
+  await expect(adaLog.getByText('Launch party')).toBeVisible();
+
+  // Contact
+  await ada.page.getByRole('button', { name: 'Attach' }).click();
+  await ada.page.getByRole('button', { name: 'Contact' }).click();
+  await ada.page
+    .getByRole('list', { name: 'Contacts' })
+    .getByRole('button', { name: /Cleo/ })
+    .click();
+  await expect(adaLog.getByText(`@${cleo.username}`)).toBeVisible();
+
+  // A photo Bob can save.
+  await ada.page.getByLabel('Choose photos or videos').setInputFiles({
+    name: 'dot.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==',
+      'base64',
+    ),
+  });
+  await ada.page.getByRole('button', { name: 'Send', exact: true }).click();
+
+  // Bob votes, RSVPs, and sees the shared contact.
+  await bob.page
+    .getByRole('navigation', { name: 'Conversations' })
+    .getByRole('link', { name: /Ada/ })
+    .click();
+  const bobLog = bob.page.getByRole('log');
+  await bobLog.getByRole('button', { name: /Sushi/ }).click();
+  await expect(bobLog.getByRole('button', { name: /Sushi/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await bobLog.getByRole('button', { name: /Going/ }).click();
+  await expect(bobLog.getByRole('button', { name: /Going/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(bobLog.getByText(`@${cleo.username}`)).toBeVisible();
+
+  // Ada sees Bob's vote live.
+  await expect(adaLog.getByText('1 vote')).toBeVisible();
+
+  // Saving the photo downloads a real file with a proper name.
+  await bobLog.getByRole('button', { name: 'Open photo' }).click();
+  const downloading = bob.page.waitForEvent('download');
+  await bob.page.getByRole('dialog').getByRole('button', { name: 'Download' }).click();
+  expect((await downloading).suggestedFilename()).toBe('dot.webp');
+
+  await ada.context.close();
+  await bob.context.close();
+  await cleo.context.close();
+});

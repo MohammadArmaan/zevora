@@ -15,7 +15,15 @@ export type AppDependencies = Pick<Container, 'env' | 'logger' | 'health' | 'all
   Partial<
     Pick<
       Container,
-      'auth' | 'google' | 'sessions' | 'tokens' | 'limiter' | 'users' | 'conversations' | 'messages'
+      | 'auth'
+      | 'google'
+      | 'sessions'
+      | 'tokens'
+      | 'limiter'
+      | 'users'
+      | 'conversations'
+      | 'messages'
+      | 'media'
     >
   >;
 
@@ -73,8 +81,18 @@ export function createApp(deps: AppDependencies): Express {
   app.use('/health', healthRouter(health));
 
   const v1 = express.Router();
-  const { auth, google, sessions, tokens, limiter, users, conversations, messages } = deps;
-  if (auth && google && sessions && tokens && limiter && users && conversations && messages) {
+  const { auth, google, sessions, tokens, limiter, users, conversations, messages, media } = deps;
+  if (
+    auth &&
+    google &&
+    sessions &&
+    tokens &&
+    limiter &&
+    users &&
+    conversations &&
+    messages &&
+    media
+  ) {
     const authenticate = requireAuth(tokens, sessions);
     v1.use(
       '/auth',
@@ -90,7 +108,9 @@ export function createApp(deps: AppDependencies): Express {
       }),
     );
     v1.use(usersRouter({ env, users, limiter, requireAuth: authenticate }));
-    v1.use(chatRouter({ conversations, messages, users, limiter, requireAuth: authenticate }));
+    v1.use(
+      chatRouter({ conversations, messages, media, users, limiter, requireAuth: authenticate }),
+    );
   }
   app.use('/api/v1', v1);
 

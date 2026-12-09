@@ -21,6 +21,9 @@ export const messageTypeSchema = z.enum([
   'DOCUMENT',
   'VOICE_NOTE',
   'LOCATION',
+  'CONTACT',
+  'POLL',
+  'EVENT',
   'STICKER',
   'SYSTEM',
 ]);
@@ -36,6 +39,93 @@ export const MESSAGE_EDIT_WINDOW_MS = 15 * 60 * 1000;
 export const MESSAGE_DELETE_EVERYONE_WINDOW_MS = 48 * 60 * 60 * 1000;
 export const FORWARD_MAX_TARGETS = 5;
 export const MENTIONS_MAX = 20;
+
+// ── Attachments, location, link previews ────────────────────────────────────
+
+export const attachmentKindSchema = z.enum(['IMAGE', 'VIDEO', 'AUDIO', 'DOCUMENT']);
+export type AttachmentKind = z.infer<typeof attachmentKindSchema>;
+
+const MB = 1024 * 1024;
+/** Per-kind upload limits (bytes). Images are re-encoded smaller on the server. */
+export const ATTACHMENT_MAX_BYTES: Record<AttachmentKind, number> = {
+  IMAGE: 16 * MB,
+  VIDEO: 50 * MB,
+  AUDIO: 16 * MB,
+  DOCUMENT: 25 * MB,
+};
+export const ATTACHMENTS_MAX_PER_MESSAGE = 10;
+export const CAPTION_MAX = 1024;
+export const VOICE_NOTE_MAX_MS = 5 * 60 * 1000;
+
+export const attachmentDtoSchema = z.object({
+  id: idSchema,
+  kind: attachmentKindSchema,
+  mimeType: z.string(),
+  sizeBytes: z.number().int().nonnegative(),
+  fileName: z.string().nullable(),
+  width: z.number().int().nullable(),
+  height: z.number().int().nullable(),
+  durationMs: z.number().int().nullable(),
+  /** Time-limited signed URLs; refresh through `GET /media/:id/url` if one has expired. */
+  url: z.string(),
+  thumbUrl: z.string().nullable(),
+});
+export type AttachmentDto = z.infer<typeof attachmentDtoSchema>;
+
+export const locationSchema = z.object({
+  latitude: z.number().min(-90).max(90),
+  longitude: z.number().min(-180).max(180),
+  /** Metres, as reported by the device. */
+  accuracy: z.number().min(0).max(100_000).optional(),
+  label: z.string().trim().max(100).optional(),
+});
+export type Location = z.infer<typeof locationSchema>;
+
+/** A shared Zevora person. Only what is already public through search. */
+export const contactSchema = z.object({
+  userId: idSchema,
+  displayName: z.string().max(100),
+  username: z.string().nullable(),
+});
+export type ContactCard = z.infer<typeof contactSchema>;
+
+export const POLL_OPTIONS_MIN = 2;
+export const POLL_OPTIONS_MAX = 12;
+/** What the sender writes; the server turns each option into `{ id, text }`. */
+export const pollInputSchema = z.object({
+  question: z.string().trim().min(1).max(200),
+  options: z
+    .array(z.string().trim().min(1).max(100))
+    .min(POLL_OPTIONS_MIN)
+    .max(POLL_OPTIONS_MAX),
+  multiple: z.boolean().default(false),
+});
+export const pollSchema = z.object({
+  question: z.string(),
+  options: z.array(z.object({ id: z.string(), text: z.string() })),
+  multiple: z.boolean(),
+});
+export type Poll = z.infer<typeof pollSchema>;
+
+export const eventInputSchema = z.object({
+  title: z.string().trim().min(1).max(100),
+  description: z.string().trim().max(500).optional(),
+  startsAt: z.iso.datetime({ offset: true }),
+  place: z.string().trim().max(150).optional(),
+});
+export type EventInfo = z.infer<typeof eventInputSchema>;
+export const RSVP_VALUES = ['GOING', 'MAYBE', 'NOT_GOING'] as const;
+
+export const linkPreviewDtoSchema = z.object({
+  url: z.string(),
+  title: z.string().nullable(),
+  description: z.string().nullable(),
+  siteName: z.string().nullable(),
+  imageUrl: z.string().nullable(),
+  imageWidth: z.number().int().nullable(),
+  imageHeight: z.number().int().nullable(),
+});
+export type LinkPreviewDto = z.infer<typeof linkPreviewDtoSchema>;
 
 export const reactionSummarySchema = z.object({
   emoji: z.string(),
@@ -66,6 +156,10 @@ export const messageDtoSchema = z.object({
   replyToMessageId: idSchema.nullable(),
   replyTo: replyPreviewSchema.nullable(),
   forwarded: z.boolean(),
+  attachments: z.array(attachmentDtoSchema),
+  linkPreview: linkPreviewDtoSchema.nullable(),
+  /** Poll votes (value = option id) or event RSVPs (GOING | MAYBE | NOT_GOING), by value. */
+  responses: z.array(z.object({ value: z.string(), userIds: z.array(idSchema) })),
   reactions: z.array(reactionSummarySchema),
   editedAt: z.string().nullable(),
   deletedForEveryone: z.boolean(),
@@ -127,19 +221,78 @@ export const createGroupInputSchema = z.object({
 export type CreateGroupInput = z.infer<typeof createGroupInputSchema>;
 
 /** What a client may set on a new message. The sender and sequence are always server-side. */
-export const sendMessageBodySchema = z.object({
+const sendMessageObject = z.object({
   clientMessageId: idSchema,
-  type: z.literal('TEXT').default('TEXT'),
-  body: z.string().trim().min(1).max(MESSAGE_BODY_MAX),
+  type: z
+    .enum([
+      'TEXT',
+      'IMAGE',
+      'VIDEO',
+      'AUDIO',
+      'DOCUMENT',
+      'VOICE_NOTE',
+      'LOCATION',
+      'CONTACT',
+      'POLL',
+      'EVENT',
+    ])
+    .default('TEXT'),
+  /** The text for TEXT messages; an optional caption for media. */
+  body: z.string().trim().max(MESSAGE_BODY_MAX).optional(),
   replyToMessageId: idSchema.optional(),
   /** Users @-mentioned in the body. Validated against conversation members on the server. */
   mentions: z.array(idSchema).max(MENTIONS_MAX).optional(),
+  /** Files already uploaded with `POST /conversations/:id/attachments`. */
+  attachmentIds: z.array(idSchema).min(1).max(ATTACHMENTS_MAX_PER_MESSAGE).optional(),
+  location: locationSchema.optional(),
+  contactUserId: idSchema.optional(),
+  poll: pollInputSchema.optional(),
+  calendarEvent: eventInputSchema.optional(),
 });
+
+/** Each message type needs exactly the right ingredients. */
+function checkSendShape(
+  value: z.infer<typeof sendMessageObject>,
+  ctx: z.RefinementCtx,
+): void {
+  const fail = (message: string, path: string) =>
+    ctx.addIssue({ code: 'custom', message, path: [path] });
+  const caption = value.body ?? '';
+  switch (value.type) {
+    case 'TEXT':
+      if (!caption) fail('Write a message', 'body');
+      if (value.attachmentIds) fail('Text messages cannot have attachments', 'attachmentIds');
+      if (value.location) fail('Text messages cannot have a location', 'location');
+      break;
+    case 'LOCATION':
+      if (!value.location) fail('A location is required', 'location');
+      if (value.attachmentIds) fail('Locations cannot have attachments', 'attachmentIds');
+      break;
+    case 'CONTACT':
+      if (!value.contactUserId) fail('Choose a contact', 'contactUserId');
+      break;
+    case 'POLL':
+      if (!value.poll) fail('A poll is required', 'poll');
+      break;
+    case 'EVENT':
+      if (!value.calendarEvent) fail('An event is required', 'calendarEvent');
+      break;
+    default:
+      if (!value.attachmentIds) fail('Attach a file', 'attachmentIds');
+      if (value.location) fail('Only location messages carry a location', 'location');
+      if (caption.length > CAPTION_MAX) fail(`Captions are limited to ${CAPTION_MAX} characters`, 'body');
+      if ((value.type === 'AUDIO' || value.type === 'VOICE_NOTE') && (value.attachmentIds?.length ?? 0) > 1) {
+        fail('Send audio one file at a time', 'attachmentIds');
+      }
+  }
+}
+
+export const sendMessageBodySchema = sendMessageObject.superRefine(checkSendShape);
 export type SendMessageBody = z.infer<typeof sendMessageBodySchema>;
 
-export const sendMessageInputSchema = sendMessageBodySchema.extend({
-  conversationId: idSchema,
-});
+export const sendMessageInputSchema = sendMessageObject
+  .extend({ conversationId: idSchema })
+  .superRefine(checkSendShape);
 export type SendMessageInput = z.infer<typeof sendMessageInputSchema>;
 
 export const editMessageInputSchema = z.object({
@@ -165,6 +318,13 @@ export const reactInputSchema = z.object({
     .nullable(),
 });
 export type ReactInput = z.infer<typeof reactInputSchema>;
+
+/** Poll: the option ids you chose (empty clears your vote). Event: one RSVP value, or empty. */
+export const respondInputSchema = z.object({
+  messageId: idSchema,
+  values: z.array(z.string().min(1).max(32)).max(POLL_OPTIONS_MAX),
+});
+export type RespondInput = z.infer<typeof respondInputSchema>;
 
 export const forwardInputSchema = z.object({
   messageId: idSchema,

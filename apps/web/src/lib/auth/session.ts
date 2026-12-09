@@ -7,25 +7,37 @@ let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function requestRefresh(): Promise<{ token: string; expiresIn: number } | null> {
+type RefreshResult =
+  | { kind: 'ok'; token: string; expiresIn: number }
+  /** The server said this session is over (401). The only case that may sign the user out. */
+  | { kind: 'invalid' }
+  /** Network drop, API restarting, 5xx or rate limit: the session may well still be valid. */
+  | { kind: 'transient' };
+
+async function requestRefresh(): Promise<RefreshResult> {
   for (let attempt = 0; attempt < 3; attempt++) {
-    const res = await fetch('/api/v1/auth/refresh', {
-      method: 'POST',
-      headers: { [CSRF_HEADER]: '1' },
-      credentials: 'same-origin',
-    });
+    let res: Response;
+    try {
+      res = await fetch('/api/v1/auth/refresh', {
+        method: 'POST',
+        headers: { [CSRF_HEADER]: '1' },
+        credentials: 'same-origin',
+      });
+    } catch {
+      return { kind: 'transient' };
+    }
     if (res.ok) {
       const body = authTokenResponseSchema.parse(await res.json());
-      return { token: body.accessToken, expiresIn: body.expiresIn };
+      return { kind: 'ok', token: body.accessToken, expiresIn: body.expiresIn };
     }
     // 409 = another tab rotated the cookie a moment ago; the browser now holds the new one.
     if (res.status === 409) {
       await sleep(400 * (attempt + 1));
       continue;
     }
-    return null;
+    return res.status === 401 || res.status === 403 ? { kind: 'invalid' } : { kind: 'transient' };
   }
-  return null;
+  return { kind: 'transient' };
 }
 
 function scheduleRefresh(expiresInSeconds: number) {
@@ -48,15 +60,22 @@ export function refreshSession(): Promise<string | null> {
         typeof navigator !== 'undefined' && 'locks' in navigator
           ? await navigator.locks.request('zevora-refresh', run)
           : await run();
-      if (result) {
+      if (result.kind === 'ok') {
         useAuthStore.getState().setSession(result.token);
         scheduleRefresh(result.expiresIn);
         return result.token;
       }
-      useAuthStore.getState().clearSession();
+      if (result.kind === 'invalid') {
+        useAuthStore.getState().clearSession();
+        return null;
+      }
+      // Transient trouble must not log anyone out: keep the session and try again shortly.
+      clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(() => void refreshSession(), 8000);
       return null;
     } catch {
-      useAuthStore.getState().clearSession();
+      clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(() => void refreshSession(), 8000);
       return null;
     } finally {
       inFlight = null;

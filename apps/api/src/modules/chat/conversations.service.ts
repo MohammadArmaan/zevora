@@ -56,7 +56,8 @@ export class ConversationsService {
       },
       include: messageInclude,
     });
-    const lastByConversation = new Map(lastMessages.map((m) => [m.conversationId, m]));
+    const lastDtos = await Promise.all(lastMessages.map((m) => toMessageDto(m, this.storage)));
+    const lastByConversation = new Map(lastDtos.map((m) => [m.conversationId, m]));
 
     const dtos = await Promise.all(
       rows.map(async (conversation): Promise<ConversationDto | null> => {
@@ -84,7 +85,7 @@ export class ConversationsService {
           peer,
           members,
           lastSeq: Number(conversation.lastSeq),
-          lastMessage: last ? toMessageDto(last) : null,
+          lastMessage: last ?? null,
           unreadCount: mine.unreadCount,
           mutedUntil: mine.mutedUntil?.toISOString() ?? null,
           pinnedAt: mine.pinnedAt?.toISOString() ?? null,
