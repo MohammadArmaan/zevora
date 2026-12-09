@@ -98,10 +98,7 @@ export const POLL_OPTIONS_MAX = 12;
 /** What the sender writes; the server turns each option into `{ id, text }`. */
 export const pollInputSchema = z.object({
   question: z.string().trim().min(1).max(200),
-  options: z
-    .array(z.string().trim().min(1).max(100))
-    .min(POLL_OPTIONS_MIN)
-    .max(POLL_OPTIONS_MAX),
+  options: z.array(z.string().trim().min(1).max(100)).min(POLL_OPTIONS_MIN).max(POLL_OPTIONS_MAX),
   multiple: z.boolean().default(false),
 });
 export const pollSchema = z.object({
@@ -257,10 +254,7 @@ const sendMessageObject = z.object({
 });
 
 /** Each message type needs exactly the right ingredients. */
-function checkSendShape(
-  value: z.infer<typeof sendMessageObject>,
-  ctx: z.RefinementCtx,
-): void {
+function checkSendShape(value: z.infer<typeof sendMessageObject>, ctx: z.RefinementCtx): void {
   const fail = (message: string, path: string) =>
     ctx.addIssue({ code: 'custom', message, path: [path] });
   const caption = value.body ?? '';
@@ -286,8 +280,12 @@ function checkSendShape(
     default:
       if (!value.attachmentIds) fail('Attach a file', 'attachmentIds');
       if (value.location) fail('Only location messages carry a location', 'location');
-      if (caption.length > CAPTION_MAX) fail(`Captions are limited to ${CAPTION_MAX} characters`, 'body');
-      if ((value.type === 'AUDIO' || value.type === 'VOICE_NOTE') && (value.attachmentIds?.length ?? 0) > 1) {
+      if (caption.length > CAPTION_MAX)
+        fail(`Captions are limited to ${CAPTION_MAX} characters`, 'body');
+      if (
+        (value.type === 'AUDIO' || value.type === 'VOICE_NOTE') &&
+        (value.attachmentIds?.length ?? 0) > 1
+      ) {
         fail('Send audio one file at a time', 'attachmentIds');
       }
   }

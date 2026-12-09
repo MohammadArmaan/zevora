@@ -79,7 +79,7 @@ test('two people chat in realtime: delivery, typing, unread and presence', async
   ).toBeVisible();
   await bob.context.close();
   await expect(
-    ada.page.getByRole('region', { name: /Chat with/ }).getByText(/Last seen|Offline|Online/),
+    ada.page.getByRole('region', { name: /Chat with/ }).getByText(/last seen|offline/i),
   ).toBeVisible();
   await expect(ada.page.getByRole('region', { name: /Chat with/ }).getByText('Online')).toBeHidden({
     timeout: 15_000,
