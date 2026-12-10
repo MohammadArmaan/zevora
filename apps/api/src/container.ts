@@ -41,6 +41,8 @@ import { CallsService } from './modules/calls/calls.service.js';
 import { GroupCallsService } from './modules/calls/group-calls.service.js';
 import { MediaService } from './modules/media/media.service.js';
 import { PresenceService } from './modules/presence/presence.service.js';
+import { WebPushSender, type PushSender } from './modules/push/push-sender.js';
+import { PushService } from './modules/push/push.service.js';
 import { RealtimeHub } from './modules/realtime/hub.js';
 import { UsersService } from './modules/users/users.service.js';
 import { SafetyService } from './modules/safety/safety.service.js';
@@ -73,6 +75,7 @@ export interface Container {
   stickers: StickersService;
   stories: StoriesService;
   safety: SafetyService;
+  push: PushService;
   content: ContentSource;
   presence: PresenceService;
   mailer: Mailer;
@@ -94,6 +97,7 @@ export interface ContainerOverrides {
   /** How long call notes wait for the last recordings. */
   notesGraceMs?: number;
   content?: ContentSource;
+  pushSender?: PushSender;
 }
 
 /**
@@ -242,6 +246,16 @@ export async function createContainer(
   const stories = new StoriesService(prisma, storage, media, logger);
   const safety = new SafetyService(prisma, storage, conversations, logger);
 
+  const push = new PushService(
+    prisma,
+    overrides.pushSender ??
+      (env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY
+        ? new WebPushSender(env.VAPID_PUBLIC_KEY, env.VAPID_PRIVATE_KEY, env.VAPID_SUBJECT)
+        : undefined),
+    logger,
+  );
+  messages.notify = (message, senderId) => push.onMessage(message, senderId);
+
   const health = new HealthService(
     [
       { name: 'database', check: () => prisma.$queryRaw`SELECT 1` },
@@ -281,6 +295,7 @@ export async function createContainer(
     stickers,
     stories,
     safety,
+    push,
     content,
     presence,
     mailer,

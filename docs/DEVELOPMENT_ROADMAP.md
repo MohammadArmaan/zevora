@@ -84,6 +84,10 @@ A note taker (Zevora AI or one of the chat's bots) on one-to-one and group calls
 - Settings tabs wrap on phones; the page no longer scrolls sideways.
 - Landing page: signed-in visitors get "Open Zevora"; scroll-driven sections for AI, bots, getting started, all features, safety and questions. Pricing and plans arrive with the SaaS stage.
 
+### Push notifications (2026-12-10)
+
+Web Push (VAPID) for new messages when Zevora is closed, switched on by Settings → Notifications. Respects mute, the preview setting and nicknames; signed-out devices get nothing. Not yet: incoming-call alerts, and iPhone (needs an installable app manifest and icons).
+
 ## Stage 4 — Media & location
 
 Presigned/multipart uploads, magic-byte validation, sharp/ffmpeg processing, galleries, documents, voice notes (record + waveform), static location, live location (precision pipeline), MapLibre + self-hosted PMTiles, status updates, the sticker/GIF library (own) + upload.

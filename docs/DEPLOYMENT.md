@@ -45,6 +45,8 @@ Blueprint: `infrastructure/render/render.yaml` (Render → New → Blueprint →
 
 GitHub caveats: scheduled workflows run best-effort (can be delayed) and are disabled automatically after 60 days without repository activity. This is why the self-ping exists as well.
 
+**Email on the free plan:** Render blocks outbound SMTP ports 25, 465 and 587 there. Use a provider that offers another port (Brevo, `smtp-relay.brevo.com:2525`) or a paid instance.
+
 **When moving to a paid plan:** add a separate `worker` service (same image, `dockerCommand: node dist/worker.js`), set `RUN_WORKER_IN_PROCESS=false`, unset `KEEPALIVE_URL`, switch the health check to `/health/ready`, and optionally use `preDeployCommand` for migrations.
 
 Operational notes:
@@ -65,7 +67,7 @@ Operational notes:
 ## 5. Vercel (web)
 
 - Project root directory `apps/web` (Vercel detects pnpm + Turborepo).
-- Env: `API_ORIGIN=https://<api>.onrender.com` and `PROXY_SHARED_SECRET` (both server-side only, used by `src/proxy.ts`; the secret must equal the API's), `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_SOCKET_URL=https://<api>.onrender.com`, `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `NEXT_PUBLIC_RAZORPAY_KEY_ID`. No other server secrets.
+- Env: `API_ORIGIN=https://<api>.onrender.com` and `PROXY_SHARED_SECRET` (both server-side only, used by `src/proxy.ts`; the secret must equal the API's), `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_SOCKET_URL=https://<api>.onrender.com`, `NEXT_PUBLIC_RAZORPAY_KEY_ID`. No other server secrets. (The VAPID keys live only on the API.)
 - **REST goes through the web origin.** `src/proxy.ts` (Next 16's replacement for middleware) forwards `/api/v1/*` and `/api/health/*` to `API_ORIGIN`, adding `x-zevora-proxy-secret` and `x-zevora-client-ip`. The API trusts that client IP (for rate limits and session metadata) only when the secret matches. The browser never calls `onrender.com` for REST, so the refresh cookie is first-party on `*.vercel.app`, and CORS isn't involved for REST at all.
 - **WebSockets go direct** to `NEXT_PUBLIC_SOCKET_URL` (Vercel cannot proxy them). The socket authenticates with the in-memory access token in the handshake, so it doesn't need cookies. CORS on the API allows `FRONTEND_URL` (+ `CORS_ORIGINS`) for the Socket.IO handshake.
 - Google OAuth redirect URI: `https://<app>.vercel.app/api/v1/auth/google/callback` (proxied to the API).

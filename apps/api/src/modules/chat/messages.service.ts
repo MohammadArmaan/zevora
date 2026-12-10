@@ -64,6 +64,8 @@ export class MessagesService {
 
   /** Set at composition time: the AI assistant listens for "@zevora". */
   assistant?: (message: MessageDto) => Promise<void>;
+  /** Set at composition time: sends push notifications. */
+  notify?: (message: MessageDto, senderId: string) => Promise<void>;
 
   /**
    * The one implementation of "send a message" (REST and sockets both call it).
@@ -455,6 +457,9 @@ export class MessagesService {
       }
       this.hub.toConversation(message.conversationId, 'message:new', { message });
       if (message.type !== 'SYSTEM') {
+        void this.notify?.(message, senderId).catch((error: unknown) =>
+          this.logger.warn({ err: error }, 'push notification failed'),
+        );
         void this.observer
           ?.onMessage(
             message.conversationId,
