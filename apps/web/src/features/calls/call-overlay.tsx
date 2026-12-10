@@ -7,12 +7,14 @@ import { cn } from '@/lib/utils';
 import { UserAvatar } from '../chat/components/user-avatar';
 import {
   acceptCall,
+  callMic,
   declineCall,
   endCall,
   toggleCamera,
   toggleMic,
   toggleScreenShare,
 } from './manager';
+import { CallNotes } from './call-notes';
 import { useCallStore } from './store';
 
 function useStream(stream: MediaStream | null) {
@@ -171,6 +173,12 @@ function CallWindow() {
             </p>
           </div>
         </div>
+
+        {s.phase === 'active' && s.call ? (
+          <div className="absolute top-4 right-4 z-10">
+            <CallNotes conversationId={s.call.conversationId} getMic={callMic} />
+          </div>
+        ) : null}
 
         {s.localStream ? (
           <video

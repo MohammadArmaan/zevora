@@ -24,9 +24,10 @@ import {
 import { bindGroupCalls, leaveGroupCall } from '../calls/group-manager';
 import { useGroupCallStore } from '../calls/group-store';
 import { bindCalls } from '../calls/manager';
+import { notesKey } from '../calls/notes-api';
 import { liveSocket } from './live';
 import { createChatSocket, emitWithAck, type ChatSocket } from './socket';
-import type { ConversationDto, MeDto } from '@zevora/contracts';
+import type { CallNotesState, ConversationDto, MeDto } from '@zevora/contracts';
 import { meKey } from '@/features/auth/api';
 
 /** Presence is only tracked for people in your chats, and the server caps one request at 200. */
@@ -152,6 +153,11 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     socket.on('conversation:joined', ({ conversation }) => {
       upsertConversation(queryClient, conversation);
       subscribePresence();
+    });
+    socket.on('callnotes:updated', ({ conversationId, notes }) => {
+      queryClient.setQueryData<CallNotesState>(notesKey(conversationId), (current) =>
+        current ? { ...current, notes } : { available: true, notes },
+      );
     });
     socket.on('conversation:removed', ({ conversationId }) => {
       const calls = useGroupCallStore.getState();

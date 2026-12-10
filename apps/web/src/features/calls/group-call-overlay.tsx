@@ -8,12 +8,14 @@ import { cn } from '@/lib/utils';
 import { UserAvatar } from '../chat/components/user-avatar';
 import {
   dismissGroupCall,
+  groupCallMic,
   joinGroupCall,
   leaveGroupCall,
   toggleGroupCamera,
   toggleGroupMic,
   toggleGroupScreen,
 } from './group-manager';
+import { CallNotes } from './call-notes';
 import { useGroupCallStore } from './group-store';
 
 function avatarOf(participant: Participant): string | null {
@@ -153,6 +155,7 @@ function Control({
 function GroupWindow() {
   const phase = useGroupCallStore((s) => s.phase);
   const room = useGroupCallStore((s) => s.room);
+  const conversationId = useGroupCallStore((s) => s.conversationId);
   useGroupCallStore((s) => s.tick); // re-render when the room changes
   if (!room) return null;
   const lp = room.localParticipant;
@@ -170,6 +173,13 @@ function GroupWindow() {
       <div className="flex items-center gap-2 p-4 text-sm text-white/80" aria-live="polite">
         <Users className="size-4" />
         {phase === 'joining' ? 'Joining…' : `${people.length} in the call`}
+        {phase === 'active' && conversationId ? (
+          <div className="relative z-10 ml-auto">
+            <div className="absolute -top-3 right-0">
+              <CallNotes conversationId={conversationId} getMic={groupCallMic} />
+            </div>
+          </div>
+        ) : null}
       </div>
       <div
         className={cn(

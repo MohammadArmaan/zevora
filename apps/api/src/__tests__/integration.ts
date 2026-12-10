@@ -3,7 +3,7 @@ import request from 'supertest';
 import { createApp } from '../app.js';
 import { createContainer, type Container } from '../container.js';
 import type { ContentSource } from '../modules/fun/content-source.js';
-import type { LlmProvider } from '../modules/ai/llm.js';
+import type { LlmProvider, SpeechToText } from '../modules/ai/llm.js';
 import { InlineEmailQueue } from '../modules/mail/email-queue.js';
 import { makeTestEnv } from './env.js';
 import {
@@ -48,6 +48,8 @@ export async function createTestContext(
     env?: Record<string, string>;
     llm?: LlmProvider;
     content?: ContentSource;
+    stt?: SpeechToText;
+    notesGraceMs?: number;
   } = {},
 ): Promise<TestContext> {
   const { databaseUrl, redisUrl } = testUrls();
@@ -68,6 +70,8 @@ export async function createTestContext(
     linkFetcher: links,
     ...(options.llm ? { llm: options.llm } : {}),
     ...(options.content ? { content: options.content } : {}),
+    ...(options.stt ? { stt: options.stt } : {}),
+    ...(options.notesGraceMs !== undefined ? { notesGraceMs: options.notesGraceMs } : {}),
   });
   const app = createApp(container);
 

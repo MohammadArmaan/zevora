@@ -49,6 +49,8 @@ const toDto = (state: GroupCallState): GroupCallDto => ({
  * show "call in progress", and leave a line in the history when everyone has left.
  */
 export class GroupCallsService {
+  /** Set by the container: whatever has to wrap up when a call is over. */
+  onEnded?: (conversationId: string) => Promise<void>;
   /** Which call each socket is on, so a dropped connection frees its seat. */
   private readonly socketCalls = new Map<string, string>();
 
@@ -228,6 +230,11 @@ export class GroupCallsService {
     return state ? toDto(state) : null;
   }
 
+  /** Whether this person is on this group's call right now. */
+  async isOnCall(userId: string, conversationId: string): Promise<boolean> {
+    return !!(await this.load(conversationId))?.participants[userId];
+  }
+
   /** A device went away: free its seat (only if it is still the one holding it). */
   async onDisconnect(userId: string, socketId: string): Promise<void> {
     const conversationId = this.socketCalls.get(socketId);
@@ -283,5 +290,6 @@ export class GroupCallsService {
       .catch((error: unknown) =>
         this.logger.warn({ err: error, conversationId }, 'could not record group call'),
       );
+    void this.onEnded?.(conversationId);
   }
 }

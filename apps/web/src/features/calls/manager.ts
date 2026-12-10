@@ -30,6 +30,10 @@ interface Session {
 let session: Session | null = null;
 const store = () => useCallStore.getState();
 
+/** Your own microphone on the current call, for note taking. */
+export const callMic = () =>
+  session?.mic ? { track: session.mic, muted: !session.mic.enabled } : null;
+
 function fail(message: string) {
   toast.error(message);
 }
