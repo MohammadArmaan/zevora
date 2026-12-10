@@ -56,11 +56,12 @@ services:
         sync: false
       - key: GOOGLE_REDIRECT_URI # https://<your-app>.vercel.app/api/v1/auth/google/callback
         sync: false
-      # Email: Gmail SMTP (app password)
+      # Email. Render's free plan blocks ports 25, 465 and 587, so use a provider that
+      # offers another one (Brevo: smtp-relay.brevo.com, port 2525).
       - key: SMTP_HOST
-        value: smtp.gmail.com
+        sync: false
       - key: SMTP_PORT
-        value: '587'
+        sync: false
       - key: SMTP_SECURE
         value: 'false'
       - key: SMTP_USER
@@ -79,4 +80,23 @@ services:
       - key: AWS_SECRET_ACCESS_KEY
         sync: false
       - key: S3_BUCKET_MEDIA
+        sync: false
+      # AI (Groq free tier) and GIF search; blank turns the feature off.
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GIPHY_API_KEY
+        sync: false
+      # Group calls (LiveKit Cloud)
+      - key: LIVEKIT_URL
+        sync: false
+      - key: LIVEKIT_API_KEY
+        sync: false
+      - key: LIVEKIT_API_SECRET
+        sync: false
+      # Push notifications. `web-push generate-vapid-keys`; the subject is mailto:you@…
+      - key: VAPID_PUBLIC_KEY
+        sync: false
+      - key: VAPID_PRIVATE_KEY
+        sync: false
+      - key: VAPID_SUBJECT
         sync: false

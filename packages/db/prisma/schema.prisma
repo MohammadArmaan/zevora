@@ -123,6 +123,7 @@ model User {
   aliasesReceived      ContactAlias[]       @relation("AliasContact")
   reportsMade          UserReport[]         @relation("Reporter")
   reportsReceived      UserReport[]         @relation("Reported")
+  pushSubscriptions    PushSubscription[]
 
   @@map("users")
 }
@@ -609,4 +610,21 @@ model UserReport {
   @@index([status, createdAt])
   @@index([reportedId])
   @@map("user_reports")
+}
+
+/// A browser that asked to be alerted. Tied to the sign-in that created it.
+model PushSubscription {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  /// `auth_sessions.family_id`: stays the same while refresh tokens rotate.
+  familyId  String   @map("family_id") @db.Uuid
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("push_subscriptions")
 }

@@ -13,6 +13,7 @@ import {
   FakeMailer,
   FakeStorage,
 } from './fakes.js';
+import type { PushSender } from '../modules/push/push-sender.js';
 
 export const integrationEnabled = Boolean(process.env.TEST_INTEGRATION);
 
@@ -48,6 +49,7 @@ export async function createTestContext(
     env?: Record<string, string>;
     llm?: LlmProvider;
     content?: ContentSource;
+    pushSender?: PushSender;
     stt?: SpeechToText;
     notesGraceMs?: number;
   } = {},
@@ -70,6 +72,7 @@ export async function createTestContext(
     linkFetcher: links,
     ...(options.llm ? { llm: options.llm } : {}),
     ...(options.content ? { content: options.content } : {}),
+    ...(options.pushSender ? { pushSender: options.pushSender } : {}),
     ...(options.stt ? { stt: options.stt } : {}),
     ...(options.notesGraceMs !== undefined ? { notesGraceMs: options.notesGraceMs } : {}),
   });

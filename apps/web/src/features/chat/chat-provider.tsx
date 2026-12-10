@@ -8,6 +8,7 @@ import { useAuthStore } from '@/stores/auth-store';
 import { useChatStore } from '@/stores/chat-store';
 import { watchAttention } from './attention';
 import { notifyIncoming } from './notify';
+import { enablePush } from './push';
 import { confirmDelivered } from './actions';
 import { fetchSync } from './api';
 import {
@@ -28,7 +29,7 @@ import { notesKey } from '../calls/notes-api';
 import { liveSocket } from './live';
 import { createChatSocket, emitWithAck, type ChatSocket } from './socket';
 import type { CallNotesState, ConversationDto, MeDto } from '@zevora/contracts';
-import { meKey } from '@/features/auth/api';
+import { meKey, useMe } from '@/features/auth/api';
 
 /** Presence is only tracked for people in your chats, and the server caps one request at 200. */
 const PRESENCE_BATCH = 200;
@@ -44,6 +45,12 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const subscribed = useRef(new Set<string>());
   const lastSync = useRef<string | undefined>(undefined);
+  const wantsAlerts = useMe().data?.profile.preferences.desktopNotifications;
+
+  // Re-registers on each visit, since browsers can drop a subscription at any time.
+  useEffect(() => {
+    if (status === 'authenticated' && wantsAlerts) void enablePush().catch(() => undefined);
+  }, [status, wantsAlerts]);
 
   useEffect(() => {
     if (status !== 'authenticated') return;

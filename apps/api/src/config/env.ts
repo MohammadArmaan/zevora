@@ -112,6 +112,13 @@ const envSchema = z.object({
   SMTP_PASSWORD: optional(z.string()),
   MAIL_FROM: z.string().default('Zevora <no-reply@zevora.local>'),
 
+  // ── Web push (unset = no background notifications) ───────────────────────
+  /** Generate once with `pnpm --filter @zevora/api exec web-push generate-vapid-keys`. */
+  VAPID_PUBLIC_KEY: optional(z.string().min(1)),
+  VAPID_PRIVATE_KEY: optional(z.string().min(1)),
+  /** A `mailto:` or `https:` address the push services can use to reach you. */
+  VAPID_SUBJECT: z.preprocess(blankAsUndefined, z.string().default('mailto:admin@example.com')),
+
   // ── Object storage (S3-compatible) ────────────────────────────────────────
   /** Credentials/region use the AWS SDK's standard variable names. */
   AWS_REGION: optional(z.string().min(1)),

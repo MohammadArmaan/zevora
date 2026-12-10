@@ -59,18 +59,24 @@ export function notifyIncoming(
     typeof Notification !== 'undefined' &&
     Notification.permission === 'granted'
   ) {
-    const notification = new Notification(
-      conversation.type === 'DIRECT'
-        ? titleOf(conversation)
-        : `${senderName(message, conversation)} · ${titleOf(conversation)}`,
-      {
-        body: prefs.notificationPreview
-          ? describeMessage(message, conversation, me.id).replace(/^[^:]+: /, '')
-          : 'New message',
-        tag: conversation.id,
-        icon: '/favicon.ico',
-      },
-    );
+    let notification: Notification;
+    try {
+      notification = new Notification(
+        conversation.type === 'DIRECT'
+          ? titleOf(conversation)
+          : `${senderName(message, conversation)} · ${titleOf(conversation)}`,
+        {
+          body: prefs.notificationPreview
+            ? describeMessage(message, conversation, me.id).replace(/^[^:]+: /, '')
+            : 'New message',
+          tag: conversation.id,
+          icon: '/favicon.ico',
+        },
+      );
+    } catch {
+      // Phone browsers only allow alerts from the service worker, which push already covers.
+      return;
+    }
     notification.onclick = () => {
       window.focus();
       open(conversation.id);

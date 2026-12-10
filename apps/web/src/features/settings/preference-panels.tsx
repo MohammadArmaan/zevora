@@ -10,6 +10,7 @@ import { errorMessage } from '@/lib/api/errors';
 import { cn } from '@/lib/utils';
 import { wallpaperStyle } from '@/lib/wallpapers';
 import { AccentPicker, WallpaperPicker } from './pickers';
+import { disablePush, enablePush } from '@/features/chat/push';
 
 /** Saves one or more preferences right away (no Save button), with an error toast on failure. */
 function useSavePreferences() {
@@ -225,7 +226,10 @@ export function NotificationsPanel() {
   const save = useSavePreferences();
 
   const toggleDesktop = async (on: boolean) => {
-    if (!on) return save({ desktopNotifications: false });
+    if (!on) {
+      save({ desktopNotifications: false });
+      return void disablePush().catch(() => undefined);
+    }
     if (typeof Notification === 'undefined') {
       return void toast.error('This browser does not support notifications');
     }
@@ -237,6 +241,9 @@ export function NotificationsPanel() {
       return void toast.error('Notifications are blocked. Allow them in your browser settings.');
     }
     save({ desktopNotifications: true });
+    void enablePush().catch(() =>
+      toast.error('Alerts will only show while Zevora is open on this device.'),
+    );
   };
 
   return (
@@ -250,8 +257,8 @@ export function NotificationsPanel() {
       />
       <PreferenceSwitch
         id="desktop"
-        title="Desktop notifications"
-        hint="Alerts for new messages when Zevora is in the background."
+        title="Notifications"
+        hint="Alerts for new messages when Zevora is in the background or closed."
         checked={prefs.desktopNotifications}
         onChange={(on) => void toggleDesktop(on)}
       />
