@@ -14,6 +14,7 @@ import type { Logger } from '../../infra/logger.js';
 import type { ObjectStorage } from '../../infra/storage.js';
 import { AppError } from '../../lib/app-error.js';
 import type { RealtimeHub } from '../realtime/hub.js';
+import { aliasesOf } from '../safety/blocks.js';
 import { messageInclude, toMessageDto, toUserSummary, userSummaryInclude } from './mappers.js';
 
 /** Shape of `conversations.settings`. */
@@ -102,6 +103,18 @@ export class ConversationsService {
       ).map((a) => [a.id, a.storageKey]),
     );
 
+    // Your private nicknames and blocks.
+    const peopleIds = [...new Set(rows.flatMap((c) => c.members.map((m) => m.userId)))];
+    const aliases = await aliasesOf(this.prisma, userId, peopleIds);
+    const blocked = new Set(
+      (
+        await this.prisma.userBlock.findMany({
+          where: { blockerId: userId, blockedId: { in: peopleIds } },
+          select: { blockedId: true },
+        })
+      ).map((b) => b.blockedId),
+    );
+
     const dtos = await Promise.all(
       rows.map(async (conversation): Promise<ConversationDto | null> => {
         const mine = conversation.members.find((m) => m.userId === userId);
@@ -118,10 +131,22 @@ export class ConversationsService {
                 : 0,
           })),
         );
-        const peer: UserSummary | null =
+        const other: UserSummary | null =
           conversation.type === 'DIRECT'
             ? (members.find((m) => m.user.id !== userId)?.user ?? null)
             : null;
+        const contact = other
+          ? {
+              realName: other.displayName,
+              alias: aliases.get(other.id) ?? null,
+              blocked: blocked.has(other.id),
+            }
+          : null;
+        for (const m of members) {
+          const alias = aliases.get(m.user.id);
+          if (alias) m.user = { ...m.user, displayName: alias };
+        }
+        const peer = other ? (members.find((m) => m.user.id === other.id)?.user ?? null) : null;
         const last = lastByConversation.get(conversation.id);
         const settings = conversation.settings as ChatSettings;
         const manages = conversation.type === 'DIRECT' || mine.role !== 'MEMBER';
@@ -132,6 +157,7 @@ export class ConversationsService {
           title: conversation.title,
           description: conversation.description,
           peer,
+          contact,
           members,
           lastSeq: Number(conversation.lastSeq),
           lastMessage: last ?? null,
@@ -329,7 +355,12 @@ export class ConversationsService {
       throw new AppError('VALIDATION_FAILED', 'Add at least one other person');
     }
     const found = await this.prisma.user.count({
-      where: { id: { in: memberIds }, status: 'ACTIVE', username: { not: null } },
+      where: {
+        id: { in: memberIds },
+        status: 'ACTIVE',
+        username: { not: null },
+        blocking: { none: { blockedId: userId } },
+      },
     });
     if (found !== memberIds.length)
       throw new AppError('VALIDATION_FAILED', 'One or more people were not found');

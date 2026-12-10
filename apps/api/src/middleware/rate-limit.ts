@@ -26,6 +26,8 @@ export function rateLimit(
 }
 
 export const RULES = {
+  report: { name: 'report', limit: 10, windowMs: 3_600_000 },
+  storyPost: { name: 'story-post', limit: 30, windowMs: 3_600_000 },
   groupChange: { name: 'group-change', limit: 60, windowMs: 10 * 60_000 },
   stickerUpload: { name: 'sticker-upload', limit: 60, windowMs: 3_600_000 },
   funBrowse: { name: 'fun-browse', limit: 200, windowMs: 10 * 60_000 },

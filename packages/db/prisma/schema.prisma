@@ -115,6 +115,14 @@ model User {
   hiddenMessages       MessageHidden[]
   stickers             Sticker[]
   bots                 Bot[]
+  stories              Story[]
+  storyViews           StoryView[]
+  blocking             UserBlock[]          @relation("Blocker")
+  blockedBy            UserBlock[]          @relation("Blocked")
+  aliasesGiven         ContactAlias[]       @relation("AliasOwner")
+  aliasesReceived      ContactAlias[]       @relation("AliasContact")
+  reportsMade          UserReport[]         @relation("Reporter")
+  reportsReceived      UserReport[]         @relation("Reported")
 
   @@map("users")
 }
@@ -256,6 +264,8 @@ model MediaAsset {
   avatarProfile UserProfile? @relation("ProfileAvatar")
   attachments   MessageAttachment[]
   stickers      Sticker[]
+  storyMedia    Story[]             @relation("StoryMedia")
+  storyAudio    Story[]             @relation("StoryAudio")
 
   @@index([ownerId, createdAt])
   @@index([conversationId])
@@ -493,4 +503,110 @@ model ConversationBot {
   @@id([conversationId, botId])
   @@index([botId])
   @@map("conversation_bots")
+}
+
+enum StoryKind {
+  PHOTO
+  VIDEO
+  TEXT
+}
+
+/// A post that disappears after a day.
+model Story {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  authorId   String    @map("author_id") @db.Uuid
+  kind       StoryKind
+  assetId    String?   @map("asset_id") @db.Uuid
+  /// The author's own song; otherwise `trackId` names a built-in one.
+  audioId    String?   @map("audio_id") @db.Uuid
+  trackId    String?   @map("track_id") @db.VarChar(40)
+  caption    String    @default("") @db.VarChar(500)
+  background String    @default("") @db.VarChar(20)
+  filter     String    @default("none") @db.VarChar(20)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(3)
+
+  author User        @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  asset  MediaAsset? @relation("StoryMedia", fields: [assetId], references: [id], onDelete: Cascade)
+  audio  MediaAsset? @relation("StoryAudio", fields: [audioId], references: [id], onDelete: SetNull)
+  views  StoryView[]
+
+  @@index([authorId, expiresAt])
+  @@map("stories")
+}
+
+model StoryView {
+  storyId   String   @map("story_id") @db.Uuid
+  viewerId  String   @map("viewer_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  story  Story @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  viewer User  @relation(fields: [viewerId], references: [id], onDelete: Cascade)
+
+  @@id([storyId, viewerId])
+  @@map("story_views")
+}
+
+/// Neither side can message, call or see the other's presence and stories while this exists.
+model UserBlock {
+  blockerId String   @map("blocker_id") @db.Uuid
+  blockedId String   @map("blocked_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  blocker User @relation("Blocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked User @relation("Blocked", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  @@id([blockerId, blockedId])
+  @@index([blockedId])
+  @@map("user_blocks")
+}
+
+/// A private nickname: only `owner` ever sees it.
+model ContactAlias {
+  ownerId   String @map("owner_id") @db.Uuid
+  contactId String @map("contact_id") @db.Uuid
+  name      String @db.VarChar(60)
+
+  owner   User @relation("AliasOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  contact User @relation("AliasContact", fields: [contactId], references: [id], onDelete: Cascade)
+
+  @@id([ownerId, contactId])
+  @@map("contact_aliases")
+}
+
+enum ReportReason {
+  SPAM
+  HARASSMENT
+  HATE
+  SEXUAL
+  SCAM
+  IMPERSONATION
+  SAFETY
+  OTHER
+}
+
+enum ReportStatus {
+  OPEN
+  RESOLVED
+  DISMISSED
+}
+
+model UserReport {
+  id             String       @id @default(uuid(7)) @db.Uuid
+  reporterId     String       @map("reporter_id") @db.Uuid
+  reportedId     String       @map("reported_id") @db.Uuid
+  conversationId String?      @map("conversation_id") @db.Uuid
+  reason         ReportReason
+  details        String       @default("") @db.VarChar(1000)
+  /// Copy of the reported person's latest messages, so deleting them later changes nothing.
+  evidence       Json         @default("[]")
+  status         ReportStatus @default(OPEN)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  reporter User @relation("Reporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  reported User @relation("Reported", fields: [reportedId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([reportedId])
+  @@map("user_reports")
 }

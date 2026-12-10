@@ -43,6 +43,8 @@ import { MediaService } from './modules/media/media.service.js';
 import { PresenceService } from './modules/presence/presence.service.js';
 import { RealtimeHub } from './modules/realtime/hub.js';
 import { UsersService } from './modules/users/users.service.js';
+import { SafetyService } from './modules/safety/safety.service.js';
+import { StoriesService } from './modules/stories/stories.service.js';
 
 export interface Container {
   env: Env;
@@ -69,6 +71,8 @@ export interface Container {
   groups: GroupsService;
   bots: BotsService;
   stickers: StickersService;
+  stories: StoriesService;
+  safety: SafetyService;
   content: ContentSource;
   presence: PresenceService;
   mailer: Mailer;
@@ -235,6 +239,9 @@ export async function createContainer(
   );
   const media = new MediaService(prisma, storage, conversations, logger);
 
+  const stories = new StoriesService(prisma, storage, media, logger);
+  const safety = new SafetyService(prisma, storage, conversations, logger);
+
   const health = new HealthService(
     [
       { name: 'database', check: () => prisma.$queryRaw`SELECT 1` },
@@ -272,6 +279,8 @@ export async function createContainer(
     groups,
     bots,
     stickers,
+    stories,
+    safety,
     content,
     presence,
     mailer,

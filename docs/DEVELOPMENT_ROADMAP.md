@@ -60,7 +60,11 @@ Decisions worth knowing:
 
 **C — Image editor.** Draw, text, stickers, crop, rotate and filters, used both before sending a camera shot or upload and on any received photo (sent as a new copy).
 
-**D — Stories and status.** Photo, video and text posts that expire after 24 h, viewers list, audience privacy, filters, stickers/GIFs, and music from royalty-free tracks or the person's own audio (commercial songs need licences).
+**D — Stories and status: implemented, awaiting review (2026-12-10).** Photo, video (up to 60 s) and text posts that expire after 24 h, filters, GIFs and memes, replies by direct message, viewers list, and music from four built-in synthesised loops or the person's own audio (commercial songs need licences). Audience: people with a direct chat with you who have written in it. Views are not recorded for people with read receipts off. Not yet: choosing the audience per story, stickers drawn on a story (phase C), scheduled deletion of expired files (they are removed when the author next posts).
+
+### UI pass: landing page and small screens, awaiting review (2026-12-10)
+
+Landing page with screenshots of the app and components adapted from Aceternity UI; full-width message box and compact chat header on phones; Stories tab; Sign out moved from the phone tab bar to Profile.
 
 ### Group management, per-chat bots and "Reply for me" ✅ (2026-12-10)
 
@@ -72,7 +76,13 @@ Decisions worth knowing:
 
 A note taker (Zevora AI or one of the chat's bots) on one-to-one and group calls: opt-in per person, summary so far, and notes posted to the chat when the call ends.
 
-**Everything from here on is built under the SaaS layer** (Stage 8): the image editor and stories (phases C and D), the movie-ticket booking bot and the remaining stages.
+**Everything from here on is built under the SaaS layer** (Stage 8): the image editor (phase C), the movie-ticket booking bot and the remaining stages.
+
+### Contact controls, settings and landing page, awaiting review (2026-12-10)
+
+- Private nickname, block and report for the other person in a direct chat; blocked list under Settings → Chats. A block stops messages and calls both ways, hides presence and stories, and stops group adds. Reports are stored with the reported person's last 20 messages in that chat; there is no review screen or alert yet (SaaS stage).
+- Settings tabs wrap on phones; the page no longer scrolls sideways.
+- Landing page: signed-in visitors get "Open Zevora"; scroll-driven sections for AI, bots, getting started, all features, safety and questions. Pricing and plans arrive with the SaaS stage.
 
 ## Stage 4 — Media & location
 

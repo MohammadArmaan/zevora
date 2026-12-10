@@ -16,14 +16,14 @@ const TABS = [
 export function SettingsNav() {
   const pathname = usePathname();
   return (
-    <nav aria-label="Settings" className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1">
+    <nav aria-label="Settings" className="grid grid-cols-3 gap-1 sm:flex sm:flex-wrap">
       {TABS.map((tab) => (
         <Link
           key={tab.href}
           href={tab.href}
           aria-current={pathname === tab.href ? 'page' : undefined}
           className={cn(
-            'shrink-0 rounded-full px-4 py-1.5 text-sm font-medium transition-colors',
+            'rounded-full px-2 py-1.5 text-center text-sm font-medium transition-colors sm:px-4',
             pathname === tab.href
               ? 'bg-primary text-primary-foreground'
               : 'text-muted-foreground hover:bg-accent hover:text-foreground',
