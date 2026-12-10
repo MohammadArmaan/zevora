@@ -17,6 +17,7 @@ import {
   DIGEST_COOLDOWN_MS,
   DIGEST_FLOOD_THRESHOLD,
   DIGEST_GRACE_MS,
+  DIGEST_REPEAT_COOLDOWN_MS,
 } from './automations.service.js';
 
 describe.skipIf(!integrationEnabled)('email automations', () => {
@@ -136,18 +137,38 @@ describe.skipIf(!integrationEnabled)('email automations', () => {
       expect(mail.text + mail.html).not.toMatch(/secret/);
     });
 
-    it('waits out the cooldown before the next email', async () => {
+    it('reminds after 5 then 10 minutes while still unread, then stops', async () => {
+      const { ada, bob, chat } = await setup();
+      await sendVia(ctx, ada, chat.id, 'one').expect(201);
+      await settle();
+      for (let i = 0; i < 3; i++) await ctx.container.automations.digest(bob.id);
+
+      expect(ctx.mailer.sent).toHaveLength(3);
+      expect(ctx.emailQueue.scheduled.map((s) => s.delayMs)).toEqual([
+        DIGEST_GRACE_MS,
+        DIGEST_COOLDOWN_MS,
+        DIGEST_REPEAT_COOLDOWN_MS,
+      ]);
+    });
+
+    it('reading cancels the reminder and starts the ladder over', async () => {
       const { ada, bob, chat } = await setup();
       await sendVia(ctx, ada, chat.id, 'one').expect(201);
       await settle();
       await ctx.container.automations.digest(bob.id);
-      ctx.emailQueue.scheduled.length = 0;
+      const reminder = ctx.emailQueue.scheduled[1]!.jobId;
 
+      await request(ctx.app)
+        .post(`/api/v1/conversations/${chat.id}/read`)
+        .set(bob.auth)
+        .send({ conversationId: chat.id, upToSeq: 1 })
+        .expect(200);
+      expect(ctx.emailQueue.cancelled).toContain(reminder);
+
+      ctx.emailQueue.scheduled.length = 0;
       await sendVia(ctx, ada, chat.id, 'two').expect(201);
       await settle();
-      const next = ctx.emailQueue.scheduled[0]!;
-      expect(next.delayMs).toBeGreaterThan(DIGEST_COOLDOWN_MS - 5_000);
-      expect(next.delayMs).toBeLessThanOrEqual(DIGEST_COOLDOWN_MS);
+      expect(ctx.emailQueue.scheduled[0]!.delayMs).toBe(DIGEST_GRACE_MS);
     });
 
     it('does nothing for someone who read it in time, is online, muted it, or opted out', async () => {
@@ -164,11 +185,13 @@ describe.skipIf(!integrationEnabled)('email automations', () => {
       expect(ctx.mailer.sent).toHaveLength(0);
 
       ctx.emailQueue.scheduled.length = 0;
-      // Online: nothing is even scheduled.
+      // Online when it falls due: no email, but it looks again in case they leave.
       const socket = await sockets.ready(bob.token);
       await sendVia(ctx, ada, chat.id, 'hello?').expect(201);
       await settle();
-      expect(ctx.emailQueue.scheduled).toHaveLength(0);
+      await ctx.container.automations.digest(bob.id);
+      expect(ctx.mailer.sent).toHaveLength(0);
+      expect(ctx.emailQueue.scheduled).toHaveLength(2);
       socket.disconnect();
       await settle();
 
@@ -179,6 +202,7 @@ describe.skipIf(!integrationEnabled)('email automations', () => {
         .send({ emailNotifications: false })
         .expect(200);
       await ctx.container.redis.flushdb();
+      ctx.emailQueue.scheduled.length = 0;
       await sendVia(ctx, ada, chat.id, 'still there?').expect(201);
       await settle();
       expect(ctx.emailQueue.scheduled).toHaveLength(0);

@@ -105,6 +105,8 @@ export interface ServerToClientEvents {
 
   /** You were added to a conversation (new DM or group). */
   'conversation:joined': (payload: { conversation: ConversationDto }) => void;
+  /** You left or were removed: drop the chat. */
+  'conversation:removed': (payload: { conversationId: string }) => void;
   'message:new': (payload: { message: MessageDto }) => void;
   /** An edit, a reaction change, or "delete for everyone" (the message arrives as a tombstone). */
   'message:updated': (payload: { message: MessageDto }) => void;

@@ -3,7 +3,7 @@
 import type { UserSummary } from '@zevora/contracts';
 import { Loader2, Search, UserPlus, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
@@ -16,54 +16,11 @@ import {
 import { Input } from '@/components/ui/input';
 import { errorMessage } from '@/lib/api/errors';
 import { cn } from '@/lib/utils';
-import { findPerson, useCreateGroup, useStartDirectChat } from '../api';
+import { useCreateGroup, useStartDirectChat } from '../api';
+import { usePersonSearch } from '../use-person-search';
 import { UserAvatar } from './user-avatar';
 
 type Mode = 'direct' | 'group';
-
-/** Looks people up by exact username, debounced, ignoring answers to outdated searches. */
-function usePersonSearch() {
-  const [query, setQuery] = useState('');
-  const [lookup, setLookup] = useState<{
-    q: string;
-    person: UserSummary | null;
-    failed: boolean;
-  } | null>(null);
-  const q = query.trim().replace(/^@/, '');
-  const enabled = q.length >= 2;
-
-  useEffect(() => {
-    if (!enabled) return;
-    let cancelled = false;
-    const timer = setTimeout(() => {
-      findPerson(q)
-        .then((person) => {
-          if (!cancelled) setLookup({ q, person, failed: false });
-        })
-        .catch(() => {
-          if (!cancelled) setLookup({ q, person: null, failed: true });
-        });
-    }, 350);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [q, enabled]);
-
-  // Everything below is derived: a lookup only counts if it answers the current query.
-  const settled = enabled && lookup?.q === q ? lookup : null;
-  const state: 'idle' | 'searching' | 'notFound' | 'error' = !enabled
-    ? 'idle'
-    : !settled
-      ? 'searching'
-      : settled.failed
-        ? 'error'
-        : settled.person
-          ? 'idle'
-          : 'notFound';
-
-  return { query, setQuery, result: settled?.person ?? null, state, clear: () => setQuery('') };
-}
 
 export function NewChatDialog({
   open,

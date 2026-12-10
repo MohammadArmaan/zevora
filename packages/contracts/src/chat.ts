@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { chatAppearanceDtoSchema } from './appearance';
 import { idSchema } from './common';
+import { chatBotSchema } from './expression';
+import { groupSettingsSchema } from './groups';
 
 /** Public identity of a user inside conversations. Never includes email. */
 export const userSummarySchema = z.object({
@@ -190,6 +192,12 @@ export const conversationDtoSchema = z.object({
   unreadCount: z.number().int().nonnegative(),
   mutedUntil: z.string().nullable(),
   pinnedAt: z.string().nullable(),
+  /** Whether "@zevora" and AI help are allowed in this chat. */
+  aiEnabled: z.boolean().default(true),
+  bots: z.array(chatBotSchema).default([]),
+  groupSettings: groupSettingsSchema.prefault({}),
+  /** Extra instructions for Zevora AI here; only sent to people who manage the chat. */
+  assistantNotes: z.string().default(''),
   /** Your own look for this chat; null means "use my app defaults". */
   appearance: chatAppearanceDtoSchema.nullable().default(null),
   createdAt: z.string(),
@@ -238,6 +246,7 @@ const sendMessageObject = z.object({
       'CONTACT',
       'POLL',
       'EVENT',
+      'STICKER',
     ])
     .default('TEXT'),
   /** The text for TEXT messages; an optional caption for media. */
@@ -251,6 +260,8 @@ const sendMessageObject = z.object({
   contactUserId: idSchema.optional(),
   poll: pollInputSchema.optional(),
   calendarEvent: eventInputSchema.optional(),
+  /** One of your own stickers. */
+  stickerId: idSchema.optional(),
 });
 
 /** Each message type needs exactly the right ingredients. */
@@ -276,6 +287,10 @@ function checkSendShape(value: z.infer<typeof sendMessageObject>, ctx: z.Refinem
       break;
     case 'EVENT':
       if (!value.calendarEvent) fail('An event is required', 'calendarEvent');
+      break;
+    case 'STICKER':
+      if (!value.stickerId) fail('Choose a sticker', 'stickerId');
+      if (value.attachmentIds) fail('Stickers cannot have attachments', 'attachmentIds');
       break;
     default:
       if (!value.attachmentIds) fail('Attach a file', 'attachmentIds');

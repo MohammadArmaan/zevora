@@ -1,0 +1,325 @@
+import {
+  ASSISTANT_ID,
+  ASSISTANT_MENTION,
+  ASSISTANT_NAME,
+  preferencesSchema,
+  type AiSuggestDto,
+  type AiSummaryDto,
+  type MessageDto,
+} from '@zevora/contracts';
+import type { Bot, PrismaClient } from '@zevora/db';
+import { z } from 'zod';
+import type { Logger } from '../../infra/logger.js';
+import type { RateLimiter } from '../../infra/rate-limit.js';
+import { RULES } from '../../middleware/rate-limit.js';
+import { AppError } from '../../lib/app-error.js';
+import type { ChatSettings, ConversationsService } from '../chat/conversations.service.js';
+import type { MessagesService } from '../chat/messages.service.js';
+import type { RealtimeHub } from '../realtime/hub.js';
+import type { LlmProvider } from './llm.js';
+import {
+  botPrompt,
+  replyPrompt,
+  suggestPrompt,
+  summaryPrompt,
+  type AiTone,
+  withChatNotes,
+} from './prompts.js';
+
+/** Context budgets in characters (about 4 per token), sized for Groq's free tier. */
+const REPLY_CONTEXT = { messages: 40, chars: 6_000 };
+const SUMMARY_CONTEXT = { messages: 300, chars: 14_000 };
+const SUGGEST_CONTEXT = { messages: 15, chars: 3_000 };
+const REPLY_MAX_CHARS = 1_500;
+const BOT_REPLY_MAX_CHARS = 3_500;
+
+const suggestionsSchema = z.object({ suggestions: z.array(z.string()) });
+
+const oneLine = (text: string) => text.replace(/\s+/g, ' ').replace(/[<>]/g, '').trim();
+
+/** Bubbles show plain text: drop markdown bold, but leave code blocks exactly as written. */
+export const plainText = (text: string) =>
+  text
+    .split(/(```[\s\S]*?```)/)
+    .map((part, i) => (i % 2 ? part : part.replace(/\*\*([^*\n]+)\*\*/g, '$1')))
+    .join('');
+
+export class AiService {
+  constructor(
+    private readonly prisma: PrismaClient,
+    private readonly conversations: ConversationsService,
+    private readonly messages: MessagesService,
+    private readonly hub: RealtimeHub,
+    private readonly limiter: RateLimiter,
+    private readonly llm: LlmProvider | undefined,
+    private readonly logger: Logger,
+  ) {}
+
+  // ── "@zevora" and bots in a chat ──────────────────────────────────────────
+
+  /** Answers a message that calls the assistant or a bot. Never throws: the message is sent. */
+  async onMessage(message: MessageDto): Promise<void> {
+    const { conversationId, senderId, body } = message;
+    if (!this.llm || !senderId || !body) return;
+    if (!body.includes('@') && !message.replyToMessageId && !body.trim().endsWith('?')) return;
+    try {
+      const settings = await this.settings(conversationId);
+      if (settings.aiEnabled === false) return;
+      for (const responder of await this.responders(message, body, settings)) {
+        if (!(await this.limiter.consume(RULES.aiRequest, senderId)).allowed) return;
+        const notes = settings.botSettings?.[responder?.id ?? 'zevora']?.notes;
+        await this.reply(message, senderId, body, responder, notes);
+      }
+    } catch (error) {
+      this.logger.error({ err: error, conversationId }, 'assistant failed');
+    }
+  }
+
+  /** Who was called: by "@handle", or by replying to something they said. `null` is Zevora AI. */
+  private async responders(
+    message: MessageDto,
+    body: string,
+    settings: ChatSettings,
+  ): Promise<Array<Bot | null>> {
+    const installed = await this.prisma.conversationBot.findMany({
+      where: { conversationId: message.conversationId },
+      select: { bot: true },
+    });
+    const target = message.replyToMessageId
+      ? await this.prisma.message.findUnique({
+          where: { id: message.replyToMessageId },
+          select: { metadata: true },
+        })
+      : null;
+    const repliedTo = target?.metadata as { ai?: boolean; bot?: { id: string } } | undefined;
+
+    const called: Array<Bot | null> = [];
+    if (ASSISTANT_MENTION.test(body) || (repliedTo?.ai && !repliedTo.bot)) called.push(null);
+    for (const { bot } of installed) {
+      // Handles are [a-z0-9_] only, so they are safe inside a pattern.
+      const mention = new RegExp(`(^|\\s)@${bot.handle}(?![a-z0-9_]|\\.[a-z0-9_])`, 'i');
+      if (mention.test(body) || repliedTo?.bot?.id === bot.id) called.push(bot);
+    }
+    // Nobody was named: a bot set to take questions here answers them.
+    if (called.length === 0 && body.trim().endsWith('?')) {
+      const helper = installed.find(({ bot }) => settings.botSettings?.[bot.id]?.answersQuestions);
+      if (helper) called.push(helper.bot);
+    }
+    return called.slice(0, 2);
+  }
+
+  private async reply(
+    message: MessageDto,
+    senderId: string,
+    body: string,
+    bot: Bot | null,
+    notes: string | undefined,
+  ) {
+    const { conversationId } = message;
+    const typing = (isTyping: boolean) =>
+      this.hub.toConversation(conversationId, 'typing:update', {
+        conversationId,
+        userId: ASSISTANT_ID,
+        isTyping,
+      });
+    typing(true);
+    let answer: string;
+    try {
+      // The answer is visible to everyone, so it may only draw on what everyone can see:
+      // otherwise someone added later would learn what was said before they joined.
+      const { _max } = await this.prisma.conversationMember.aggregate({
+        where: { conversationId, leftAt: null },
+        _max: { joinedAtSeq: true },
+      });
+      const context = await this.transcript(conversationId, senderId, {
+        ...REPLY_CONTEXT,
+        floor: _max.joinedAtSeq ?? 0n,
+      });
+      const system = bot ? botPrompt(bot) : replyPrompt(await this.tone(senderId));
+      answer = await this.llm!.generate({
+        system: notes ? withChatNotes(system, notes) : system,
+        user: `<chat>\n${context.text}\n</chat>\n\nThe request to answer: ${oneLine(body)}`,
+        tier: 'smart',
+        // Bots get more room: explanations and code need it.
+        maxTokens: bot ? 1_800 : 900,
+        temperature: bot ? 0.7 : 0.9,
+      });
+    } catch (error) {
+      this.logger.warn({ err: error, conversationId }, 'assistant reply failed');
+      answer = 'My brain just buffered. Hit me again in a minute.';
+    } finally {
+      typing(false);
+    }
+    await this.messages.postAssistant(conversationId, {
+      // Chat bubbles show plain text, so drop the markdown emphasis models like to add.
+      body: plainText(answer).slice(0, bot ? BOT_REPLY_MAX_CHARS : REPLY_MAX_CHARS),
+      replyToMessageId: message.id,
+      requestedBy: senderId,
+      ...(bot ? { bot: { id: bot.id, name: bot.name, emoji: bot.emoji } } : {}),
+    });
+  }
+
+  // ── Private help (only the person asking sees it) ─────────────────────────
+
+  async summarise(
+    userId: string,
+    conversationId: string,
+    afterSeq?: number,
+  ): Promise<AiSummaryDto> {
+    const { llm, floor } = await this.authorise(userId, conversationId);
+    const after = BigInt(afterSeq ?? 0);
+    const context = await this.transcript(conversationId, userId, {
+      ...SUMMARY_CONTEXT,
+      floor: after > floor ? after : floor,
+    });
+    if (context.count === 0) return { summary: 'Nothing to catch up on.', messageCount: 0 };
+    const summary = await llm.generate({
+      system: summaryPrompt(await this.tone(userId)),
+      user: `<chat>\n${context.text}\n</chat>`,
+      tier: 'smart',
+      maxTokens: 1_500,
+      temperature: 0.4,
+    });
+    return { summary, messageCount: context.count };
+  }
+
+  async suggest(userId: string, conversationId: string, draft: string): Promise<AiSuggestDto> {
+    const { llm, floor } = await this.authorise(userId, conversationId);
+    const context = await this.transcript(conversationId, userId, { ...SUGGEST_CONTEXT, floor });
+    const typed = draft.trim();
+    const raw = await llm.generate({
+      system: suggestPrompt(await this.tone(userId), typed.length > 0),
+      user: `<chat>\n${context.text}\n</chat>${typed ? `\n\nTyped so far: ${typed}` : ''}`,
+      tier: 'fast',
+      maxTokens: 700,
+      temperature: 0.8,
+      json: true,
+    });
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      parsed = undefined;
+    }
+    const result = suggestionsSchema.safeParse(parsed);
+    if (!result.success) {
+      throw new AppError('AI_INVALID_OUTPUT', 'Zevora AI mumbled. Try again.');
+    }
+    return {
+      suggestions: result.data.suggestions
+        .map((s) => s.trim().slice(0, REPLY_MAX_CHARS))
+        .filter(Boolean)
+        .slice(0, 3),
+    };
+  }
+
+  /** Each person in a DM, or a group's admins, can switch the assistant off for that chat. */
+  async setEnabled(userId: string, conversationId: string, enabled: boolean): Promise<void> {
+    const member = await this.conversations.requireMember(userId, conversationId);
+    const conversation = await this.prisma.conversation.findUniqueOrThrow({
+      where: { id: conversationId },
+      select: { type: true, settings: true, members: { where: { leftAt: null } } },
+    });
+    if (conversation.type !== 'DIRECT' && member.role === 'MEMBER') {
+      throw new AppError('FORBIDDEN', 'Only group admins can change this');
+    }
+    await this.prisma.conversation.update({
+      where: { id: conversationId },
+      data: { settings: { ...(conversation.settings as object), aiEnabled: enabled } },
+    });
+    await this.conversations.announce(
+      conversationId,
+      conversation.members.map((m) => m.userId),
+    );
+  }
+
+  // ── Shared ────────────────────────────────────────────────────────────────
+
+  private async authorise(userId: string, conversationId: string) {
+    const member = await this.conversations.requireMember(userId, conversationId);
+    if (!this.llm) throw new AppError('AI_UNAVAILABLE', 'Zevora AI is not set up on this server');
+    if (!(await this.enabled(conversationId))) {
+      throw new AppError('AI_NOT_PERMITTED', 'Zevora AI is turned off in this chat');
+    }
+    if (!(await this.limiter.consume(RULES.aiRequest, userId)).allowed) {
+      throw new AppError('RATE_LIMITED', 'Give Zevora AI a few minutes before asking again');
+    }
+    const floor =
+      member.joinedAtSeq > member.clearedAtSeq ? member.joinedAtSeq : member.clearedAtSeq;
+    return { llm: this.llm, floor };
+  }
+
+  private async settings(conversationId: string): Promise<ChatSettings> {
+    const row = await this.prisma.conversation.findUnique({
+      where: { id: conversationId },
+      select: { settings: true },
+    });
+    return (row?.settings ?? {}) as ChatSettings;
+  }
+
+  private async enabled(conversationId: string): Promise<boolean> {
+    return (await this.settings(conversationId)).aiEnabled !== false;
+  }
+
+  private async tone(userId: string): Promise<AiTone> {
+    const profile = await this.prisma.userProfile.findUnique({
+      where: { userId },
+      select: { preferences: true },
+    });
+    const parsed = preferencesSchema.safeParse(profile?.preferences ?? {});
+    return parsed.success ? parsed.data.aiTone : 'roast';
+  }
+
+  /** The newest messages `viewerId` may see, oldest first, within the size budget. */
+  async transcript(
+    conversationId: string,
+    viewerId: string,
+    options: { floor: bigint; messages: number; chars: number },
+  ): Promise<{ text: string; count: number }> {
+    const rows = await this.prisma.message.findMany({
+      where: {
+        conversationId,
+        seq: { gt: options.floor },
+        deletedForEveryone: false,
+        type: { not: 'SYSTEM' },
+        hiddenFor: { none: { userId: viewerId } },
+      },
+      orderBy: { seq: 'desc' },
+      take: options.messages,
+      select: {
+        senderId: true,
+        type: true,
+        body: true,
+        metadata: true,
+        createdAt: true,
+        sender: { select: { profile: { select: { displayName: true } } } },
+      },
+    });
+    const lines: string[] = [];
+    let size = 0;
+    for (const row of rows) {
+      const meta = row.metadata as {
+        bot?: { name?: string };
+        poll?: { question?: string };
+        calendarEvent?: { title?: string; startsAt?: string };
+      };
+      const name = row.senderId
+        ? oneLine(row.sender?.profile?.displayName ?? 'Someone')
+        : oneLine(meta.bot?.name ?? ASSISTANT_NAME);
+      const extra =
+        row.type === 'TEXT'
+          ? ''
+          : row.type === 'POLL'
+            ? `[poll: ${meta.poll?.question ?? ''}] `
+            : row.type === 'EVENT'
+              ? `[event: ${meta.calendarEvent?.title ?? ''} at ${meta.calendarEvent?.startsAt ?? ''}] `
+              : `[${row.type.toLowerCase().replace('_', ' ')}] `;
+      const when = row.createdAt.toISOString().slice(5, 16).replace('T', ' ');
+      const line = `${when} ${name}${row.senderId === viewerId ? ' (me)' : ''}: ${extra}${oneLine(row.body ?? '').slice(0, 500)}`;
+      if (size + line.length > options.chars && lines.length > 0) break;
+      size += line.length;
+      lines.push(line);
+    }
+    return { text: lines.reverse().join('\n'), count: lines.length };
+  }
+}

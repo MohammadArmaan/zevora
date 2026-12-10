@@ -57,8 +57,12 @@ export class MessagesService {
     private readonly logger: Logger,
     private readonly observer?: {
       onMessage(conversationId: string, senderId: string, memberIds: string[]): Promise<void>;
+      onRead(userId: string, conversationId: string): Promise<void>;
     },
   ) {}
+
+  /** Set at composition time: the AI assistant listens for "@zevora". */
+  assistant?: (message: MessageDto) => Promise<void>;
 
   /**
    * The one implementation of "send a message" (REST and sockets both call it).
@@ -87,7 +91,10 @@ export class MessagesService {
         ...(input.calendarEvent ? { calendarEvent: input.calendarEvent } : {}),
         ...(input.contactUserId ? { contact: await this.contactCard(input.contactUserId) } : {}),
       };
+      const sticker =
+        input.type === 'STICKER' ? await this.ownSticker(userId, input.stickerId) : null;
       const stored = await this.store(userId, {
+        ...(sticker ? { forwardAssetIds: [sticker.assetId] } : {}),
         conversationId: input.conversationId,
         type: input.type,
         body: input.body || null,
@@ -98,7 +105,10 @@ export class MessagesService {
       });
       const dto = await toMessageDto(stored.message, this.storage);
       await this.publish(stored.conversationType, dto, userId);
-      if (input.type === 'TEXT') this.scheduleLinkPreview(dto.id, dto.body);
+      if (input.type === 'TEXT') {
+        this.scheduleLinkPreview(dto.id, dto.body);
+        void this.assistant?.(dto);
+      }
       return { message: dto, duplicate: false };
     } catch (error) {
       if (isUniqueViolation(error)) {
@@ -108,6 +118,12 @@ export class MessagesService {
       }
       throw error;
     }
+  }
+
+  private async ownSticker(userId: string, id: string | undefined) {
+    const sticker = await this.prisma.sticker.findFirst({ where: { id, ownerId: userId } });
+    if (!sticker) throw new AppError('VALIDATION_FAILED', 'That sticker was not found');
+    return sticker;
   }
 
   /** The public bits of a person, the same ones search already exposes. */
@@ -183,6 +199,54 @@ export class MessagesService {
     );
   }
 
+  /** A reply from Zevora AI. It has no sender account; `requestedBy` may delete it. */
+  async postAssistant(
+    conversationId: string,
+    input: {
+      body: string;
+      replyToMessageId: string;
+      requestedBy: string;
+      /** Set when a user-made bot is answering rather than Zevora AI. */
+      bot?: { id: string; name: string; emoji: string } | undefined;
+    },
+  ): Promise<void> {
+    const stored = await this.prisma.$transaction(async (tx) => {
+      const conversation = await tx.conversation.update({
+        where: { id: conversationId },
+        data: { lastSeq: { increment: 1 }, lastMessageAt: new Date() },
+        select: { lastSeq: true, type: true },
+      });
+      const message = await tx.message.create({
+        data: {
+          conversationId,
+          seq: conversation.lastSeq,
+          senderId: null,
+          type: 'TEXT',
+          body: input.body,
+          clientMessageId: randomUUID(),
+          replyToMessageId: input.replyToMessageId,
+          metadata: {
+            ai: true,
+            requestedBy: input.requestedBy,
+            ...(input.bot ? { bot: input.bot } : {}),
+          },
+        },
+        include: messageInclude,
+      });
+      await tx.conversationMember.updateMany({
+        where: { conversationId, leftAt: null },
+        data: { unreadCount: { increment: 1 } },
+      });
+      return { message, type: conversation.type };
+    });
+    // The person who asked is the "sender" for notification purposes: no email to them.
+    await this.publish(
+      stored.type,
+      await toMessageDto(stored.message, this.storage),
+      input.requestedBy,
+    );
+  }
+
   /** Keeps only ids that are current members, so a client can't "mention" outsiders. */
   private async validMentions(conversationId: string, ids: string[] | undefined) {
     const wanted = [...new Set(ids ?? [])];
@@ -211,6 +275,7 @@ export class MessagesService {
         data: { lastSeq: { increment: 1 }, lastMessageAt: new Date() },
         select: { lastSeq: true, type: true },
       });
+      if (input.type !== 'SYSTEM') await this.requireCanPost(tx, userId, input.conversationId);
       const assetIds = input.forwardAssetIds ?? input.attachmentIds ?? [];
       if (input.attachmentIds) {
         const assets = await tx.mediaAsset.findMany({
@@ -271,6 +336,85 @@ export class MessagesService {
     });
   }
 
+  /** In an announcement group only admins may write. */
+  private async requireCanPost(
+    db: Pick<PrismaClient, 'conversationMember'>,
+    userId: string,
+    conversationId: string,
+  ): Promise<void> {
+    const member = await db.conversationMember.findUnique({
+      where: { conversationId_userId: { conversationId, userId } },
+      select: { role: true, conversation: { select: { type: true, settings: true } } },
+    });
+    if (
+      member &&
+      member.role === 'MEMBER' &&
+      member.conversation.type !== 'DIRECT' &&
+      (member.conversation.settings as { onlyAdminsSend?: boolean }).onlyAdminsSend
+    ) {
+      throw new AppError('FORBIDDEN', 'Only admins can send messages in this group');
+    }
+  }
+
+  /** A line like "Ada removed Bob" in the chat history. */
+  async recordEvent(
+    actorId: string,
+    conversationId: string,
+    metadata: Prisma.InputJsonObject,
+  ): Promise<void> {
+    const stored = await this.store(actorId, {
+      conversationId,
+      type: 'SYSTEM',
+      body: null,
+      clientMessageId: randomUUID(),
+      metadata: { actorId, ...metadata },
+    });
+    await this.publish(
+      stored.conversationType,
+      await toMessageDto(stored.message, this.storage),
+      actorId,
+    );
+  }
+
+  /**
+   * Written by Zevora AI on someone's behalf and labelled as such. Unlike a normal send it
+   * leaves their own unread count alone: they have not seen what it is answering.
+   */
+  async postAutoReply(
+    ownerId: string,
+    conversationId: string,
+    body: string,
+    replyToMessageId: string,
+  ): Promise<void> {
+    const stored = await this.prisma.$transaction(async (tx) => {
+      await this.requireCanPost(tx, ownerId, conversationId);
+      const conversation = await tx.conversation.update({
+        where: { id: conversationId },
+        data: { lastSeq: { increment: 1 }, lastMessageAt: new Date() },
+        select: { lastSeq: true, type: true },
+      });
+      const message = await tx.message.create({
+        data: {
+          conversationId,
+          seq: conversation.lastSeq,
+          senderId: ownerId,
+          type: 'TEXT',
+          body,
+          clientMessageId: randomUUID(),
+          replyToMessageId,
+          metadata: { auto: true },
+        },
+        include: messageInclude,
+      });
+      await tx.conversationMember.updateMany({
+        where: { conversationId, leftAt: null, userId: { not: ownerId } },
+        data: { unreadCount: { increment: 1 } },
+      });
+      return { message, type: conversation.type };
+    });
+    await this.publish(stored.type, await toMessageDto(stored.message, this.storage), ownerId);
+  }
+
   private async findDuplicate(userId: string, input: SendMessageInput): Promise<MessageDto | null> {
     const row = await this.prisma.message.findUnique({
       where: {
@@ -316,7 +460,7 @@ export class MessagesService {
           .catch((error: unknown) => this.logger.warn({ err: error }, 'message observer failed'));
       }
       for (const member of members) {
-        if (member.userId === senderId) continue;
+        if (member.userId === message.senderId) continue;
         this.hub.toUser(member.userId, 'unread:changed', {
           conversationId: message.conversationId,
           unreadCount: member.unreadCount,
@@ -397,6 +541,7 @@ export class MessagesService {
       throw new AppError('VALIDATION_FAILED', 'Messages can only be edited for 15 minutes');
     }
     if (row.body === input.body) return toMessageDto(row, this.storage);
+    await this.requireCanPost(this.prisma, userId, row.conversationId);
     await this.prisma.message.update({
       where: { id: row.id },
       data: {
@@ -429,7 +574,10 @@ export class MessagesService {
       return;
     }
 
-    if (row.senderId !== userId) throw new AppError('NOT_FOUND', 'Message not found');
+    const askedForIt = (row.metadata as { requestedBy?: string }).requestedBy === userId;
+    if (row.senderId !== userId && !askedForIt) {
+      throw new AppError('NOT_FOUND', 'Message not found');
+    }
     if (row.deletedForEveryone) return;
     if (Date.now() - row.createdAt.getTime() > MESSAGE_DELETE_EVERYONE_WINDOW_MS) {
       throw new AppError('VALIDATION_FAILED', 'Too old to delete for everyone');
@@ -510,7 +658,8 @@ export class MessagesService {
     if (!this.storage || assetIds.length === 0) return;
     try {
       const orphans = await this.prisma.mediaAsset.findMany({
-        where: { id: { in: assetIds }, attachments: { none: {} } },
+        // A sticker stays in its owner's library after the messages are gone.
+        where: { id: { in: assetIds }, attachments: { none: {} }, stickers: { none: {} } },
         select: { id: true, storageKey: true, thumbKey: true },
       });
       for (const asset of orphans) {
@@ -648,6 +797,11 @@ export class MessagesService {
       data: { lastReadSeq: readUpTo, lastDeliveredSeq: deliveredUpTo, unreadCount },
     });
     this.hub.toUser(userId, 'unread:changed', { conversationId, unreadCount });
+    if (unreadCount === 0 && readUpTo > member.lastReadSeq) {
+      await this.observer
+        ?.onRead(userId, conversationId)
+        .catch((error: unknown) => this.logger.warn({ err: error }, 'read observer failed'));
+    }
     if (readUpTo > member.lastReadSeq || deliveredUpTo > member.lastDeliveredSeq) {
       this.emitReceipt(
         conversationId,
@@ -666,6 +820,10 @@ function stripForwardMetadata(metadata: unknown): Prisma.InputJsonObject {
     mentions: _mentions,
     event: _event,
     actorId: _actor,
+    ai: _ai,
+    requestedBy: _requestedBy,
+    bot: _bot,
+    auto: _auto,
     ...rest
   } = (metadata ?? {}) as Record<string, unknown>;
   return rest as Prisma.InputJsonObject;

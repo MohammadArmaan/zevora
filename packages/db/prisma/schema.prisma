@@ -113,6 +113,8 @@ model User {
   reactions            MessageReaction[]
   responses            MessageResponse[]
   hiddenMessages       MessageHidden[]
+  stickers             Sticker[]
+  bots                 Bot[]
 
   @@map("users")
 }
@@ -253,6 +255,7 @@ model MediaAsset {
   owner         User         @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   avatarProfile UserProfile? @relation("ProfileAvatar")
   attachments   MessageAttachment[]
+  stickers      Sticker[]
 
   @@index([ownerId, createdAt])
   @@index([conversationId])
@@ -282,6 +285,7 @@ model Conversation {
   createdBy User                 @relation("ConversationCreator", fields: [createdById], references: [id])
   members   ConversationMember[]
   messages  Message[]
+  bots      ConversationBot[]
 
   @@index([lastMessageAt(sort: Desc)])
   @@index([updatedAt])
@@ -437,4 +441,56 @@ model LinkPreview {
   messages Message[]
 
   @@map("link_previews")
+}
+
+// ── Stickers and bots ───────────────────────────────────────────────────────
+
+/// A sticker in someone's own library. The picture is shared by reference with every
+/// message it is sent in.
+model Sticker {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  ownerId   String   @map("owner_id") @db.Uuid
+  assetId   String   @map("asset_id") @db.Uuid
+  pack      String   @default("") @db.VarChar(40)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  owner User       @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  asset MediaAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@unique([ownerId, assetId])
+  @@index([ownerId, createdAt])
+  @@map("stickers")
+}
+
+/// A user-designed assistant: a name, a handle to call it by, and the job it does.
+model Bot {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  ownerId      String   @map("owner_id") @db.Uuid
+  handle       String   @unique @db.Citext
+  name         String   @db.VarChar(40)
+  emoji        String   @db.VarChar(16)
+  about        String   @default("") @db.VarChar(160)
+  instructions String
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  owner User              @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  chats ConversationBot[]
+
+  @@index([ownerId])
+  @@map("bots")
+}
+
+/// A bot that has been added to a chat.
+model ConversationBot {
+  conversationId String   @map("conversation_id") @db.Uuid
+  botId          String   @map("bot_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  bot          Bot          @relation(fields: [botId], references: [id], onDelete: Cascade)
+
+  @@id([conversationId, botId])
+  @@index([botId])
+  @@map("conversation_bots")
 }

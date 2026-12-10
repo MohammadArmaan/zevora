@@ -1,0 +1,237 @@
+'use client';
+
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Loader2, Plus, Sticker, Trash2 } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { errorMessage } from '@/lib/api/errors';
+import { cn } from '@/lib/utils';
+import { funApi, sendPicture, sendSticker } from '../fun';
+import { MemeMaker } from './meme-maker';
+
+const failed = (error: unknown) => toast.error(errorMessage(error));
+
+function Stickers({ onSend }: { onSend: (id: string) => void }) {
+  const queryClient = useQueryClient();
+  const input = useRef<HTMLInputElement>(null);
+  const [editing, setEditing] = useState(false);
+  const stickers = useQuery({ queryKey: ['stickers'], queryFn: funApi.stickers });
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ['stickers'] });
+  const add = useMutation({
+    mutationFn: async (files: File[]) => {
+      for (const file of files) await funApi.uploadSticker(file);
+    },
+    onError: failed,
+    onSettled: refresh,
+  });
+  return (
+    <div className="grid gap-2">
+      <div className="flex gap-2">
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={add.isPending}
+          onClick={() => input.current?.click()}
+        >
+          {add.isPending ? <Loader2 className="animate-spin" /> : <Plus />} Add or import
+        </Button>
+        <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setEditing((v) => !v)}>
+          {editing ? 'Done' : 'Remove'}
+        </Button>
+      </div>
+      <input
+        ref={input}
+        type="file"
+        hidden
+        multiple
+        accept="image/*,.zip,.wastickers"
+        aria-label="Choose sticker files"
+        onChange={(e) => {
+          add.mutate([...(e.target.files ?? [])]);
+          e.target.value = '';
+        }}
+      />
+      <div className="scroll-slim grid max-h-64 grid-cols-4 gap-1 overflow-y-auto">
+        {stickers.data?.items.map((s) => (
+          <button
+            key={s.id}
+            type="button"
+            aria-label={editing ? 'Remove sticker' : 'Send sticker'}
+            className="relative rounded-lg p-1 hover:bg-accent"
+            onClick={() => {
+              if (editing) void funApi.removeSticker(s.id).then(refresh).catch(failed);
+              else onSend(s.id);
+            }}
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={s.url}
+              alt={s.pack || 'Sticker'}
+              className="aspect-square w-full object-contain"
+            />
+            {editing ? <Trash2 className="absolute top-1 right-1 size-4 text-destructive" /> : null}
+          </button>
+        ))}
+      </div>
+      {stickers.data?.items.length === 0 ? (
+        <p className="text-xs text-muted-foreground">
+          No stickers yet. Add any picture, or import .webp files or a sticker pack (.zip /
+          .wastickers) saved from WhatsApp.
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function Gifs({ onSend }: { onSend: (id: string) => void }) {
+  const [search, setSearch] = useState('');
+  const [query, setQuery] = useState('');
+  const gifs = useQuery({ queryKey: ['gifs', query], queryFn: () => funApi.gifs(query) });
+  if (gifs.data && !gifs.data.available) {
+    return (
+      <p className="text-xs text-muted-foreground">
+        GIF search is not set up on this server. You can still add your own GIFs as stickers.
+      </p>
+    );
+  }
+  return (
+    <div className="grid gap-2">
+      <Input
+        aria-label="Search GIFs"
+        placeholder="Search GIPHY, then press Enter"
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            setQuery(search.trim());
+          }
+        }}
+      />
+      {gifs.isPending ? <Loader2 className="size-5 animate-spin" /> : null}
+      {gifs.isError ? <p className="text-xs text-destructive">{errorMessage(gifs.error)}</p> : null}
+      <div className="scroll-slim grid max-h-64 grid-cols-2 gap-1 overflow-y-auto">
+        {gifs.data?.items.map((gif) => (
+          <button
+            key={gif.id}
+            type="button"
+            onClick={() => onSend(gif.id)}
+            aria-label={gif.title || 'GIF'}
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={gif.previewUrl}
+              alt=""
+              referrerPolicy="no-referrer"
+              className="w-full rounded-lg"
+            />
+          </button>
+        ))}
+      </div>
+      <p className="text-right text-[10px] text-muted-foreground">Powered by GIPHY</p>
+    </div>
+  );
+}
+
+/** Stickers, GIFs and memes, all sent straight into the chat. */
+export function FunPicker({
+  conversationId,
+  replyToMessageId,
+  onSent,
+}: {
+  conversationId: string;
+  replyToMessageId: string | undefined;
+  onSent: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [memes, setMemes] = useState(false);
+  const [tab, setTab] = useState<'stickers' | 'gifs'>('stickers');
+
+  const done = () => {
+    setOpen(false);
+    onSent();
+  };
+  return (
+    <>
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="rounded-full text-muted-foreground"
+            aria-label="Stickers, GIFs and memes"
+          >
+            <Sticker />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent side="top" align="start" className="grid w-80 gap-2 p-2">
+          <div className="flex gap-1">
+            {(['stickers', 'gifs'] as const).map((name) => (
+              <button
+                key={name}
+                type="button"
+                aria-pressed={tab === name}
+                onClick={() => setTab(name)}
+                className={cn(
+                  'rounded-full px-3 py-1 text-sm font-medium',
+                  tab === name ? 'bg-primary text-primary-foreground' : 'hover:bg-accent',
+                )}
+              >
+                {name === 'gifs' ? 'GIFs' : 'Stickers'}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                setMemes(true);
+              }}
+              className="rounded-full px-3 py-1 text-sm font-medium hover:bg-accent"
+            >
+              Memes
+            </button>
+          </div>
+          {tab === 'stickers' ? (
+            <Stickers
+              onSend={(id) => {
+                done();
+                sendSticker(queryClient, conversationId, id, replyToMessageId).catch(failed);
+              }}
+            />
+          ) : (
+            <Gifs
+              onSend={(id) => {
+                done();
+                funApi
+                  .gifFile(id)
+                  .then((data) =>
+                    sendPicture(
+                      queryClient,
+                      conversationId,
+                      data,
+                      'reaction.gif',
+                      replyToMessageId,
+                    ),
+                  )
+                  .catch(failed);
+              }}
+            />
+          )}
+        </PopoverContent>
+      </Popover>
+      <MemeMaker
+        open={memes}
+        onClose={() => setMemes(false)}
+        onSend={(meme) => {
+          onSent();
+          void sendPicture(queryClient, conversationId, meme, 'meme.jpg', replyToMessageId);
+        }}
+      />
+    </>
+  );
+}

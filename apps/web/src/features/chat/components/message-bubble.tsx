@@ -2,6 +2,7 @@
 
 import { useQueryClient } from '@tanstack/react-query';
 import {
+  ASSISTANT_NAME,
   contactSchema,
   eventInputSchema,
   locationSchema,
@@ -30,7 +31,14 @@ import type { PendingMessage } from '@/stores/chat-store';
 import { formatTime, previewText, systemText } from '../format';
 import { MessageActions, type MessageActionHandlers } from './message-actions';
 import { ContactCardView, EventCardView, PollCardView } from './rich-cards';
-import { AudioPlayer, DocumentCard, LinkCard, LocationCard, MediaGrid } from './message-media';
+import {
+  AudioPlayer,
+  DocumentCard,
+  LinkCard,
+  LocationCard,
+  MediaGrid,
+  StickerImage,
+} from './message-media';
 import { MessageText } from './message-text';
 
 export type ReceiptState = 'sent' | 'delivered' | 'read';
@@ -62,7 +70,7 @@ export function SystemChip({
 }
 
 /** Single tick = sent, double = delivered to their device, bright double = read. */
-function Ticks({ state }: { state: ReceiptState }) {
+function Ticks({ state, bare }: { state: ReceiptState; bare?: boolean }) {
   const Icon = state === 'sent' ? Check : CheckCheck;
   return (
     <Icon
@@ -70,6 +78,8 @@ function Ticks({ state }: { state: ReceiptState }) {
       className={cn(
         'ml-1 inline size-3.5 translate-y-0.5',
         state === 'read' ? 'text-white' : 'text-white/55',
+        // Stickers sit on the chat background, not on a coloured bubble.
+        bare && (state === 'read' ? 'text-primary' : 'text-muted-foreground'),
       )}
     />
   );
@@ -93,8 +103,11 @@ function QuotedReply({
   const author =
     reply.senderId === meId
       ? 'You'
-      : (conversation.members.find((m) => m.user.id === reply.senderId)?.user.displayName ??
-        'Someone');
+      : // Only the assistant writes quotable messages without a sender.
+        reply.senderId === null
+        ? ASSISTANT_NAME
+        : (conversation.members.find((m) => m.user.id === reply.senderId)?.user.displayName ??
+          'Someone');
   return (
     <button
       type="button"
@@ -144,6 +157,10 @@ function MessageContent({
   const poll = message.type === 'POLL' ? pollSchema.safeParse(message.metadata.poll) : null;
   const event =
     message.type === 'EVENT' ? eventInputSchema.safeParse(message.metadata.calendarEvent) : null;
+  if (message.type === 'STICKER') {
+    const sticker = message.attachments[0];
+    return sticker ? <StickerImage attachment={sticker} /> : null;
+  }
   return (
     <>
       {contact?.success ? (
@@ -181,6 +198,7 @@ function MessageContent({
         <MessageText
           body={message.body ?? ''}
           members={conversation.members.map((m) => m.user)}
+          handles={conversation.bots.map((b) => b.handle)}
           mine={mine}
         />
       ) : null}
@@ -209,8 +227,11 @@ export function MessageBubble({
   const queryClient = useQueryClient();
   const mine = message.senderId === meId;
   const sender = conversation.members.find((m) => m.user.id === message.senderId)?.user;
-  const showName = !mine && conversation.type !== 'DIRECT' && startsRun;
+  const assistant = message.metadata.ai === true;
+  const bot = message.metadata.bot as { name: string; emoji: string } | undefined;
+  const showName = !mine && (assistant || (conversation.type !== 'DIRECT' && startsRun));
   const deleted = message.deletedForEveryone;
+  const bare = message.type === 'STICKER' && !deleted;
 
   return (
     <div
@@ -221,9 +242,18 @@ export function MessageBubble({
         startsRun ? 'mt-3' : 'mt-0.5',
       )}
     >
+      {message.metadata.auto === true && !deleted ? (
+        <span className="mb-0.5 px-3 text-xs font-semibold text-muted-foreground">
+          🤖 Auto-reply
+        </span>
+      ) : null}
       {showName ? (
         <span className="mb-0.5 px-3 text-xs font-semibold text-primary">
-          {sender?.displayName ?? 'Someone'}
+          {bot
+            ? `${bot.emoji} ${bot.name} · bot`
+            : assistant
+              ? `✨ ${ASSISTANT_NAME}`
+              : (sender?.displayName ?? 'Someone')}
         </span>
       ) : null}
       <div
@@ -240,6 +270,7 @@ export function MessageBubble({
               : 'bg-[var(--bubble-in)] text-foreground ring-1 ring-[var(--glass-edge)] backdrop-blur-md',
             mine ? (endsRun ? 'rounded-br-md' : '') : endsRun ? 'rounded-bl-md' : '',
             deleted && 'opacity-80',
+            bare && 'bg-none bg-transparent p-0 text-foreground shadow-none ring-0',
           )}
         >
           {message.forwarded && !deleted ? (
@@ -271,12 +302,12 @@ export function MessageBubble({
           <span
             className={cn(
               'ml-2 inline-block translate-y-1 text-[10px] whitespace-nowrap',
-              mine ? 'text-white/70' : 'text-muted-foreground',
+              mine && !bare ? 'text-white/70' : 'text-muted-foreground',
             )}
           >
             {message.editedAt && !deleted ? 'edited · ' : ''}
             <time dateTime={message.createdAt}>{formatTime(message.createdAt)}</time>
-            {mine ? <Ticks state={receipt} /> : null}
+            {mine ? <Ticks state={receipt} bare={bare} /> : null}
           </span>
         </div>
         {!deleted ? (

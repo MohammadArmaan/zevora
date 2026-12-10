@@ -8,3 +8,6 @@ export * from './socket/events';
 export * from './users';
 export * from './appearance';
 export * from './calls';
+export * from './ai';
+export * from './expression';
+export * from './groups';

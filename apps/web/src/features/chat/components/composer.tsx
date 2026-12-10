@@ -2,6 +2,8 @@
 
 import { useQueryClient } from '@tanstack/react-query';
 import {
+  ASSISTANT_ID,
+  ASSISTANT_NAME,
   CAPTION_MAX,
   MESSAGE_BODY_MAX,
   type ConversationDto,
@@ -43,6 +45,8 @@ import {
   type StagedFile,
 } from '../actions';
 import { checkFile, formatBytes } from '../media';
+import { SuggestButton } from './ai-tools';
+import { FunPicker } from './fun-picker';
 import { EmojiPicker } from './emoji-picker';
 import { UserAvatar } from './user-avatar';
 import { useConversations } from '../api';
@@ -59,6 +63,15 @@ const TYPING_REFRESH_MS = 2500;
 const TYPING_IDLE_MS = 4000;
 /** "@" followed by a partial username, right before the caret. */
 const MENTION_AT_CARET = /(^|\s)@([a-z0-9_.]{0,32})$/i;
+/** The assistant can be called in any chat, so it sits in the @ list like a person. */
+const ASSISTANT: UserSummary = {
+  id: ASSISTANT_ID,
+  username: 'zevora',
+  displayName: ASSISTANT_NAME,
+  avatarUrl: null,
+  about: null,
+  motto: null,
+};
 
 export function Composer({
   conversation,
@@ -128,14 +141,29 @@ export function Composer({
 
   // ── @mentions (groups only) ─────────────────────────────────────────────────
   const mentionQuery =
-    conversation && conversation.type !== 'DIRECT' && !editTarget
+    conversation && !editTarget
       ? (MENTION_AT_CARET.exec(text.slice(0, caret))?.[2]?.toLowerCase() ?? null)
       : null;
   const suggestions: UserSummary[] =
     mentionQuery === null || mentionsClosed
       ? []
-      : (conversation?.members ?? [])
-          .map((m) => m.user)
+      : [
+          // Other people can only be mentioned in groups.
+          ...(conversation && conversation.type !== 'DIRECT' ? conversation.members : []).map(
+            (m) => m.user,
+          ),
+          ...(conversation?.aiEnabled
+            ? [
+                ASSISTANT,
+                ...conversation.bots.map((bot) => ({
+                  ...ASSISTANT,
+                  id: bot.id,
+                  username: bot.handle,
+                  displayName: `${bot.emoji} ${bot.name}`,
+                })),
+              ]
+            : []),
+        ]
           .filter(
             (u) =>
               u.id !== me?.id &&
@@ -159,7 +187,9 @@ export function Composer({
 
   const pickMention = (user: UserSummary) => {
     const start = caret - (mentionQuery?.length ?? 0) - 1; // position of "@"
-    mentioned.current.set(user.username!.toLowerCase(), user.id);
+    // The assistant and bots aren't members: their "@name" is only text.
+    const isBot = user.id === ASSISTANT_ID || conversation?.bots.some((b) => b.id === user.id);
+    if (!isBot) mentioned.current.set(user.username!.toLowerCase(), user.id);
     insertAt(`@${user.username} `, start, caret);
   };
 
@@ -535,6 +565,17 @@ export function Composer({
               </PopoverContent>
             </Popover>
 
+            {editTarget ? null : (
+              <FunPicker
+                conversationId={conversationId}
+                replyToMessageId={replyTarget?.id}
+                onSent={() => {
+                  setReplyTarget(conversationId, undefined);
+                  onSent?.();
+                }}
+              />
+            )}
+
             <textarea
               ref={ref}
               value={text}
@@ -587,6 +628,13 @@ export function Composer({
               }}
               className="max-h-40 min-h-10 flex-1 resize-none bg-transparent px-2 py-2 text-[15px] outline-none placeholder:text-muted-foreground"
             />
+            {conversation?.aiEnabled && !editTarget ? (
+              <SuggestButton
+                conversationId={conversationId}
+                draft={text}
+                onPick={(suggestion) => insertAt(suggestion, 0, text.length)}
+              />
+            ) : null}
             {hasPayload || editTarget || !canRecordAudio() ? (
               <Button
                 type="submit"

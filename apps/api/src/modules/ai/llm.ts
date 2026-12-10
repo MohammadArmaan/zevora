@@ -1,0 +1,72 @@
+import type { Logger } from '../../infra/logger.js';
+import { AppError } from '../../lib/app-error.js';
+
+export interface LlmRequest {
+  system: string;
+  user: string;
+  /** `fast` for as-you-type help, `smart` for replies and summaries. */
+  tier: 'fast' | 'smart';
+  maxTokens: number;
+  temperature: number;
+  json?: boolean;
+}
+
+/** The only thing feature code knows about the model vendor. */
+export interface LlmProvider {
+  generate(request: LlmRequest): Promise<string>;
+}
+
+const URL = 'https://api.groq.com/openai/v1/chat/completions';
+const TIMEOUT_MS = 20_000;
+
+export class GroqProvider implements LlmProvider {
+  constructor(
+    private readonly apiKey: string,
+    private readonly models: Record<LlmRequest['tier'], string>,
+    private readonly logger: Logger,
+  ) {}
+
+  async generate(request: LlmRequest): Promise<string> {
+    const preferred = this.models[request.tier];
+    // Free-tier quotas are per model, so the other one often still has room.
+    const backup = this.models[request.tier === 'smart' ? 'fast' : 'smart'];
+    for (const model of new Set([preferred, backup])) {
+      try {
+        const text = await this.call(model, request);
+        if (text) return text;
+        this.logger.warn({ model }, 'model returned no text');
+      } catch (error) {
+        this.logger.warn({ err: error, model }, 'model call failed');
+      }
+    }
+    throw new AppError(
+      'AI_UNAVAILABLE',
+      'Zevora AI is catching its breath. Try again in a minute.',
+    );
+  }
+
+  private async call(model: string, request: LlmRequest): Promise<string> {
+    const response = await fetch(URL, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${this.apiKey}`, 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+      body: JSON.stringify({
+        model,
+        temperature: request.temperature,
+        max_completion_tokens: request.maxTokens,
+        // These models think before answering; keep that short and out of the reply.
+        ...(model.includes('gpt-oss') ? { reasoning_effort: 'low', include_reasoning: false } : {}),
+        ...(request.json ? { response_format: { type: 'json_object' } } : {}),
+        messages: [
+          { role: 'system', content: request.system },
+          { role: 'user', content: request.user },
+        ],
+      }),
+    });
+    if (!response.ok) throw new Error(`Groq answered ${response.status}`);
+    const body = (await response.json()) as {
+      choices?: Array<{ message?: { content?: string | null } }>;
+    };
+    return body.choices?.[0]?.message?.content?.trim() ?? '';
+  }
+}

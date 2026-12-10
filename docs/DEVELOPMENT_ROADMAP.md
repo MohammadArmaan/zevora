@@ -52,6 +52,22 @@ Decisions worth knowing:
 - **3c:** Group admin, invite links, blocks, keyword search (FTS), Web Push for offline users, notifications.
 - **Tests:** DM/group delivery, offline → push, duplicate prevention, reconnect gap recovery, read receipts, unauthorized room join, invalid payloads, two-instance Redis-adapter test, multi-device presence.
 
+## Fun & expression phases (requested 2026-12-10; these come next, in this order)
+
+**A — Zevora AI in chats: implemented, awaiting review.** `@zevora` / `@zevoraAI` replies in the chat (roast or chill), reply suggestions and "finish my message" in the composer, private "Catch me up" / "Summarise chat", per-chat off switch. Groq free tier. Not yet: usage metering, as-you-type ghost text, semantic search.
+
+**B — Stickers, GIFs, memes and custom bots: implemented, awaiting review.** Personal sticker library (from any image, `.webp` files, or `.zip` / `.wastickers` packs; save stickers and photos people send), meme captions on Imgflip templates, GIF search via GIPHY when `GIPHY_API_KEY` is set. Bots: describe the job, AI drafts it, add it to a chat, call it by `@handle` or reply to it. Not yet: shared sticker packs, free text placement on memes (phase C), bots that act on a schedule, private chats with a bot, sharing bots between users.
+
+**C — Image editor.** Draw, text, stickers, crop, rotate and filters, used both before sending a camera shot or upload and on any received photo (sent as a new copy).
+
+**D — Stories and status.** Photo, video and text posts that expire after 24 h, viewers list, audience privacy, filters, stickers/GIFs, and music from royalty-free tracks or the person's own audio (commercial songs need licences).
+
+### Group management, per-chat bots and "Reply for me" ✅ (2026-12-10)
+
+- Groups: name and description, add and remove, admins, leave, admin-only messaging, permission switches.
+- Bots designed and tuned per chat; a general assistant that replies for someone who is busy.
+- Later, after the SaaS stage: a movie-ticket booking bot (needs paid bookings and a ticketing provider).
+
 ## Stage 4 — Media & location
 
 Presigned/multipart uploads, magic-byte validation, sharp/ffmpeg processing, galleries, documents, voice notes (record + waveform), static location, live location (precision pipeline), MapLibre + self-hosted PMTiles, status updates, the sticker/GIF library (own) + upload.

@@ -6,12 +6,14 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { endSessionLocally, refreshSession } from '@/lib/auth/session';
 import { useAuthStore } from '@/stores/auth-store';
 import { useChatStore } from '@/stores/chat-store';
+import { watchAttention } from './attention';
 import { notifyIncoming } from './notify';
 import { confirmDelivered } from './actions';
 import { fetchSync } from './api';
 import {
   applyMessageToList,
   applyReceipt,
+  dropConversation,
   insertMessage,
   keys,
   patchConversation,
@@ -19,7 +21,8 @@ import {
   replaceMessage,
   upsertConversation,
 } from './cache';
-import { bindGroupCalls } from '../calls/group-manager';
+import { bindGroupCalls, leaveGroupCall } from '../calls/group-manager';
+import { useGroupCallStore } from '../calls/group-store';
 import { bindCalls } from '../calls/manager';
 import { liveSocket } from './live';
 import { createChatSocket, emitWithAck, type ChatSocket } from './socket';
@@ -150,6 +153,14 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       upsertConversation(queryClient, conversation);
       subscribePresence();
     });
+    socket.on('conversation:removed', ({ conversationId }) => {
+      const calls = useGroupCallStore.getState();
+      if (calls.conversationId === conversationId) void leaveGroupCall();
+      calls.setActive(conversationId, null);
+      // Navigate first, so the open thread doesn't flash "not found".
+      if (window.location.pathname === `/app/c/${conversationId}`) router.replace('/app');
+      dropConversation(queryClient, conversationId);
+    });
     socket.on('unread:changed', ({ conversationId, unreadCount }) => {
       patchConversation(queryClient, conversationId, (c) => ({ ...c, unreadCount }));
     });
@@ -163,11 +174,15 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     const unbindCalls = bindCalls(socket);
     const unbindGroupCalls = bindGroupCalls(socket);
 
-    // Away when the tab is hidden, back online when it's visible again.
-    const onVisibility = () => {
-      socket.emit('presence:update', { state: document.hidden ? 'away' : 'online' });
-    };
-    document.addEventListener('visibilitychange', onVisibility);
+    // Tell the server whether the person is really here, and again after every reconnect
+    // (a new connection starts out as "online").
+    let attention: 'online' | 'away' = 'online';
+    const sendAttention = () => socket.emit('presence:update', { state: attention });
+    const unwatchAttention = watchAttention((state) => {
+      attention = state;
+      if (socket.connected) sendAttention();
+    });
+    socket.on('session:ready', sendAttention);
 
     // Keep the open socket's token fresh: it's allowed to outlive an access token only briefly.
     const unsubscribeToken = useAuthStore.subscribe((state, previous) => {
@@ -187,7 +202,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     const watched = subscribed.current;
 
     return () => {
-      document.removeEventListener('visibilitychange', onVisibility);
+      unwatchAttention();
       unsubscribeToken();
       unsubscribeList();
       unbindCalls();

@@ -53,5 +53,10 @@ export class DisabledMailer implements Mailer {
 }
 
 export function createMailer(env: Env, logger: Logger): Mailer {
-  return env.SMTP_HOST ? new SmtpMailer(env, env.MAIL_FROM) : new DisabledMailer(logger);
+  if (!env.SMTP_HOST) return new DisabledMailer(logger);
+  // Providers like Gmail only deliver mail sent *from* the authenticated account, so when
+  // MAIL_FROM is still the placeholder, send as the SMTP user instead.
+  const placeholder = env.MAIL_FROM.includes('@zevora.local');
+  const from = placeholder && env.SMTP_USER ? `Zevora <${env.SMTP_USER}>` : env.MAIL_FROM;
+  return new SmtpMailer(env, from);
 }

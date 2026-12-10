@@ -47,6 +47,10 @@ export class FakeStorage implements ObjectStorage {
     this.objects.set(key, { body, contentType });
     return Promise.resolve();
   }
+  get(key: string): Promise<Buffer> {
+    const object = this.objects.get(key);
+    return object ? Promise.resolve(object.body) : Promise.reject(new Error('no such object'));
+  }
   delete(key: string): Promise<void> {
     this.objects.delete(key);
     return Promise.resolve();

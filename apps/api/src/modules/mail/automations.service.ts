@@ -10,10 +10,14 @@ import { feedbackRequestMessage, messageDigestMessage, welcomeMessage } from './
 /** How long after verifying we ask for feedback. */
 export const FEEDBACK_DELAY_MS = 3 * 24 * 3600 * 1000;
 /** A first unread message waits this long, so people who open the app in time get no email. */
-export const DIGEST_GRACE_MS = 60_000;
-/** At most one message email per person in this window… */
+export const DIGEST_GRACE_MS = 2 * 60_000;
+/** Still unread after the first email: remind (or send what's new) this much later… */
 export const DIGEST_COOLDOWN_MS = 5 * 60_000;
-/** …and after a flood, the next one waits longer. */
+/** …and from the second email on, this much later. */
+export const DIGEST_REPEAT_COOLDOWN_MS = 10 * 60_000;
+/** Emails per unread stretch before reminders stop (new messages still get one). */
+export const DIGEST_MAX_REMINDERS = 3;
+/** After a flood, the next one waits longer. */
 export const DIGEST_FLOOD_COOLDOWN_MS = 10 * 60_000;
 /** This many unseen messages in one go counts as a flood: the email goes out right away. */
 export const DIGEST_FLOOD_THRESHOLD = 150;
@@ -28,6 +32,8 @@ const pendingKey = (userId: string) => `mailq:pending:${userId}`;
 const coolKey = (userId: string) => `mailq:cool:${userId}`;
 const schedKey = (userId: string) => `mailq:sched:${userId}`;
 const floodKey = (userId: string) => `mailq:flood:${userId}`;
+/** How many emails this unread stretch has had. */
+const stepKey = (userId: string) => `mailq:step:${userId}`;
 const eligibleKey = (userId: string) => `mailq:ok:${userId}`;
 const welcomedKey = (userId: string) => `mail:welcomed:${userId}`;
 /** Hash field that holds the running total next to the per-chat counts. */
@@ -75,14 +81,20 @@ export class EmailAutomations implements MailJobHandlers {
   /** Once per account, however the email was verified (link, code or Google). */
   async onUserVerified(userId: string): Promise<void> {
     if (!(await this.redis.set(welcomedKey(userId), '1', 'EX', 90 * 24 * 3600, 'NX'))) return;
-    const user = await this.load(userId);
-    if (!user) return;
-    await this.emails.enqueue(welcomeMessage(user.email, user.name, this.link('/app')));
-    await this.emails.schedule(
-      { kind: 'feedback', userId },
-      FEEDBACK_DELAY_MS,
-      `feedback:${userId}`,
-    );
+    // The account is already verified at this point: a mail problem must not fail the request.
+    try {
+      const user = await this.load(userId);
+      if (!user) return;
+      await this.emails.enqueue(welcomeMessage(user.email, user.name, this.link('/app')));
+      await this.emails.schedule(
+        { kind: 'feedback', userId },
+        FEEDBACK_DELAY_MS,
+        // BullMQ rejects ':' in custom job ids.
+        `feedback-${userId}`,
+      );
+    } catch (error) {
+      this.logger.error({ err: error, userId }, 'welcome email scheduling failed');
+    }
   }
 
   async feedback(userId: string): Promise<void> {
@@ -127,9 +139,11 @@ export class EmailAutomations implements MailJobHandlers {
     return ok;
   }
 
+  /**
+   * Whether they are in the app is decided when the email is due, not now: someone can be
+   * online as the message lands and leave a second later without reading it.
+   */
   private async note(conversationId: string, userId: string): Promise<void> {
-    // Someone who is in the app sees the message there.
-    if (await this.presence.isConnected(userId)) return;
     if (!(await this.eligible(userId))) return;
 
     const pending = pendingKey(userId);
@@ -142,12 +156,7 @@ export class EmailAutomations implements MailJobHandlers {
       .then((rows) => rows?.map((row) => row[1]) ?? [])) as [number, number];
 
     const cooldownMs = Math.max(0, await this.redis.pttl(coolKey(userId)));
-    const delayMs = Math.max(cooldownMs, DIGEST_GRACE_MS);
-    const jobId = `digest:${userId}:${Date.now()}`;
-    if (await this.redis.set(schedKey(userId), jobId, 'PX', delayMs + 10 * 60_000, 'NX')) {
-      await this.emails.schedule({ kind: 'digest', userId }, delayMs, jobId);
-      return;
-    }
+    if (await this.scheduleDigest(userId, Math.max(cooldownMs, DIGEST_GRACE_MS))) return;
     // Already scheduled. A flood doesn't wait out the cooldown, but only once in a while.
     if (
       total >= DIGEST_FLOOD_THRESHOLD &&
@@ -158,17 +167,47 @@ export class EmailAutomations implements MailJobHandlers {
     }
   }
 
+  /** Schedules the next digest unless one is already waiting. */
+  private async scheduleDigest(userId: string, delayMs: number): Promise<boolean> {
+    const jobId = `digest-${userId}-${Date.now()}`;
+    const claimed = await this.redis.set(
+      schedKey(userId),
+      jobId,
+      'PX',
+      delayMs + 10 * 60_000,
+      'NX',
+    );
+    if (!claimed) return false;
+    await this.emails.schedule({ kind: 'digest', userId }, delayMs, jobId);
+    return true;
+  }
+
+  /** They caught up on a chat: drop it, and start the 2/5/10 minute ladder over. */
+  async onRead(userId: string, conversationId: string): Promise<void> {
+    const pending = pendingKey(userId);
+    const count = Number((await this.redis.hget(pending, conversationId)) ?? 0);
+    await this.redis.del(stepKey(userId), coolKey(userId));
+    if (count === 0) return;
+    await this.redis.hdel(pending, conversationId);
+    if ((await this.redis.hincrby(pending, TOTAL, -count)) > 0) return;
+    const jobId = await this.redis.get(schedKey(userId));
+    await this.redis.del(pending, schedKey(userId));
+    if (jobId) await this.emails.cancel(jobId);
+  }
+
   /** Runs when a scheduled digest comes due. */
   async digest(userId: string): Promise<void> {
     const pending = pendingKey(userId);
     const counts = await this.redis.hgetall(pending);
-    await this.redis.del(pending, schedKey(userId));
+    await this.redis.del(schedKey(userId));
     const total = Number(counts[TOTAL] ?? 0);
-    if (total === 0) return;
+    if (total <= 0) return;
 
     const user = await this.load(userId);
-    if (!user || !user.emailNotifications) return;
-    if (await this.presence.isConnected(userId)) return;
+    if (!user || !user.emailNotifications) {
+      await this.redis.del(pending);
+      return;
+    }
 
     const conversationIds = Object.keys(counts).filter((k) => k !== TOTAL);
     const members = await this.prisma.conversationMember.findMany({
@@ -200,7 +239,15 @@ export class EmailAutomations implements MailJobHandlers {
         count: Math.min(m.unreadCount, Number(counts[m.conversationId] ?? m.unreadCount)),
       }))
       .sort((a, b) => b.count - a.count);
-    if (lines.length === 0) return;
+    if (lines.length === 0) {
+      await this.redis.del(pending, stepKey(userId));
+      return;
+    }
+    // In the app right now, so they can see it. Look again shortly in case they leave.
+    if (await this.presence.isActive(userId)) {
+      await this.scheduleDigest(userId, DIGEST_GRACE_MS);
+      return;
+    }
 
     const shown = lines.slice(0, MAX_LINES);
     const rest = lines.slice(MAX_LINES).reduce((sum, l) => sum + l.count, 0);
@@ -215,12 +262,15 @@ export class EmailAutomations implements MailJobHandlers {
         this.link('/app/settings/notifications'),
       ),
     );
+    const step = await this.redis.incr(stepKey(userId));
+    await this.redis.expire(stepKey(userId), PENDING_TTL_S);
     const flood = total >= DIGEST_FLOOD_THRESHOLD;
-    await this.redis.set(
-      coolKey(userId),
-      '1',
-      'PX',
-      flood ? DIGEST_FLOOD_COOLDOWN_MS : DIGEST_COOLDOWN_MS,
-    );
+    const gap = flood
+      ? DIGEST_FLOOD_COOLDOWN_MS
+      : step === 1
+        ? DIGEST_COOLDOWN_MS
+        : DIGEST_REPEAT_COOLDOWN_MS;
+    await this.redis.set(coolKey(userId), '1', 'PX', gap);
+    if (step < DIGEST_MAX_REMINDERS) await this.scheduleDigest(userId, gap);
   }
 }

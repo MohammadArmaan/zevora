@@ -77,6 +77,14 @@ const envSchema = z.object({
   LIVEKIT_API_KEY: optional(z.string().min(1)),
   LIVEKIT_API_SECRET: optional(z.string().min(1)),
 
+  // ── AI (Groq free tier; unset = AI features off) ──────────────────────────
+  GROQ_API_KEY: optional(z.string().min(1)),
+  AI_MODEL_DEFAULT: z.preprocess(blankAsUndefined, z.string().default('openai/gpt-oss-120b')),
+  AI_MODEL_FAST: z.preprocess(blankAsUndefined, z.string().default('openai/gpt-oss-20b')),
+
+  /** Free key from developers.giphy.com; unset = no GIF search. */
+  GIPHY_API_KEY: optional(z.string().min(1)),
+
   // ── Auth ──────────────────────────────────────────────────────────────────
   /** Ed25519 key pair (PEM). Generate with `pnpm --filter @zevora/api keys:generate`. */
   JWT_PRIVATE_KEY: pem,

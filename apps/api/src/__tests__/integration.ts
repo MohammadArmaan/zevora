@@ -2,6 +2,8 @@ import { pino } from 'pino';
 import request from 'supertest';
 import { createApp } from '../app.js';
 import { createContainer, type Container } from '../container.js';
+import type { ContentSource } from '../modules/fun/content-source.js';
+import type { LlmProvider } from '../modules/ai/llm.js';
 import { InlineEmailQueue } from '../modules/mail/email-queue.js';
 import { makeTestEnv } from './env.js';
 import {
@@ -41,7 +43,12 @@ export interface TestContext {
 }
 
 export async function createTestContext(
-  options: { storage?: boolean; env?: Record<string, string> } = {},
+  options: {
+    storage?: boolean;
+    env?: Record<string, string>;
+    llm?: LlmProvider;
+    content?: ContentSource;
+  } = {},
 ): Promise<TestContext> {
   const { databaseUrl, redisUrl } = testUrls();
   const env = makeTestEnv({ DATABASE_URL: databaseUrl, REDIS_URL: redisUrl, ...options.env });
@@ -59,6 +66,8 @@ export async function createTestContext(
     googleClient: google,
     imageFetcher: images,
     linkFetcher: links,
+    ...(options.llm ? { llm: options.llm } : {}),
+    ...(options.content ? { content: options.content } : {}),
   });
   const app = createApp(container);
 

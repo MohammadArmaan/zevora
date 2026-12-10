@@ -14,6 +14,7 @@ import {
   Pencil,
   Reply,
   SmilePlus,
+  Sticker,
   Trash2,
 } from 'lucide-react';
 import { useState } from 'react';
@@ -38,6 +39,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { errorMessage } from '@/lib/api/errors';
 import { cn } from '@/lib/utils';
 import { deleteMessage, reactToMessage } from '../actions';
+import { funApi } from '../fun';
 import { EmojiPicker } from './emoji-picker';
 import { saveAttachment } from './message-media';
 
@@ -68,7 +70,9 @@ export function MessageActions({
   const [openedAt, setOpenedAt] = useState(0);
   const age = openedAt - Date.parse(message.createdAt);
   const canEdit = mine && message.type === 'TEXT' && age < MESSAGE_EDIT_WINDOW_MS;
-  const canDeleteForEveryone = mine && age < MESSAGE_DELETE_EVERYONE_WINDOW_MS;
+  // Whoever called the assistant can also take its answer down.
+  const canDeleteForEveryone =
+    (mine || message.metadata.requestedBy === meId) && age < MESSAGE_DELETE_EVERYONE_WINDOW_MS;
   const myReaction = message.reactions.find((r) => r.userIds.includes(meId))?.emoji;
 
   const react = (emoji: string) => {
@@ -171,6 +175,21 @@ export function MessageActions({
               onSelect={() => message.attachments.forEach((a) => saveAttachment(a))}
             >
               <Download /> Download
+            </DropdownMenuItem>
+          ) : null}
+          {message.type === 'STICKER' || message.attachments[0]?.kind === 'IMAGE' ? (
+            <DropdownMenuItem
+              onSelect={() => {
+                funApi
+                  .keepSticker(message.id)
+                  .then(() => {
+                    toast.success('Added to your stickers');
+                    return queryClient.invalidateQueries({ queryKey: ['stickers'] });
+                  })
+                  .catch((e: unknown) => toast.error(errorMessage(e)));
+              }}
+            >
+              <Sticker /> Add to my stickers
             </DropdownMenuItem>
           ) : null}
           <DropdownMenuItem onSelect={() => handlers.onForward(message)}>

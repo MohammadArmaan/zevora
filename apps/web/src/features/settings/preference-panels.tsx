@@ -188,6 +188,20 @@ export function ChatsPanel() {
   const save = useSavePreferences();
   return (
     <section className="divide-y">
+      <Row
+        title="Zevora AI attitude"
+        hint="How it talks when you call @zevora or ask for help. Messages it reads are sent to Groq."
+      >
+        <Segmented
+          label="Zevora AI attitude"
+          value={prefs.aiTone}
+          options={[
+            { value: 'roast', label: 'Roast me' },
+            { value: 'chill', label: 'Chill' },
+          ]}
+          onChange={(aiTone) => save({ aiTone })}
+        />
+      </Row>
       <PreferenceSwitch
         id="enter-send"
         title="Enter sends the message"
