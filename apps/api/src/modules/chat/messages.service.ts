@@ -21,6 +21,7 @@ import type { RealtimeHub } from '../realtime/hub.js';
 import type { ConversationsService } from './conversations.service.js';
 import { firstUrl, type LinkPreviewService } from './link-preview.js';
 import { messageInclude, toMessageDto, type MessageRow } from './mappers.js';
+import { requireNotBlocked } from '../safety/blocks.js';
 
 const isUniqueViolation = (error: unknown) =>
   error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
@@ -143,6 +144,7 @@ export class MessagesService {
   /** Poll votes and event RSVPs. Replaces what this person answered before. */
   async respond(userId: string, input: RespondInput): Promise<MessageDto> {
     const row = await this.visibleMessage(userId, input.messageId);
+    await requireNotBlocked(this.prisma, userId, row.conversationId);
     if (row.deletedForEveryone) throw new AppError('VALIDATION_FAILED', 'This message was deleted');
     const values = [...new Set(input.values)];
     const meta = (row.metadata ?? {}) as Record<string, unknown>;
@@ -339,10 +341,11 @@ export class MessagesService {
 
   /** In an announcement group only admins may write. */
   private async requireCanPost(
-    db: Pick<PrismaClient, 'conversationMember'>,
+    db: Pick<PrismaClient, 'conversationMember' | 'userBlock'>,
     userId: string,
     conversationId: string,
   ): Promise<void> {
+    await requireNotBlocked(db, userId, conversationId);
     const member = await db.conversationMember.findUnique({
       where: { conversationId_userId: { conversationId, userId } },
       select: { role: true, conversation: { select: { type: true, settings: true } } },
@@ -534,6 +537,7 @@ export class MessagesService {
 
   async edit(userId: string, input: EditMessageInput): Promise<MessageDto> {
     const row = await this.visibleMessage(userId, input.messageId);
+    await requireNotBlocked(this.prisma, userId, row.conversationId);
     if (row.senderId !== userId) throw new AppError('NOT_FOUND', 'Message not found');
     if (row.type !== 'TEXT' || row.deletedForEveryone) {
       throw new AppError('VALIDATION_FAILED', 'This message cannot be edited');
@@ -605,6 +609,7 @@ export class MessagesService {
 
   async react(userId: string, input: ReactInput): Promise<MessageDto> {
     const row = await this.visibleMessage(userId, input.messageId);
+    await requireNotBlocked(this.prisma, userId, row.conversationId);
     if (row.type === 'SYSTEM' || row.deletedForEveryone) {
       throw new AppError('VALIDATION_FAILED', 'You cannot react to this message');
     }

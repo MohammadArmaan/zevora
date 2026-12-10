@@ -1,6 +1,7 @@
 'use client';
 
 import { RequireAuth } from '@/features/auth/guards';
+import { BlockedPeople } from '@/features/settings/blocked-people';
 import { ChatsPanel } from '@/features/settings/preference-panels';
 
 export default function Page() {
@@ -12,6 +13,7 @@ export default function Page() {
           <p className="text-muted-foreground">How the message box and chats behave.</p>
         </div>
         <ChatsPanel />
+        <BlockedPeople />
       </div>
     </RequireAuth>
   );

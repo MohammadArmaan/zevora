@@ -175,7 +175,7 @@ function CallWindow() {
         </div>
 
         {s.phase === 'active' && s.call ? (
-          <div className="absolute top-4 right-4 z-10">
+          <div className="absolute top-20 right-4 z-10 sm:top-4">
             <CallNotes conversationId={s.call.conversationId} getMic={callMic} />
           </div>
         ) : null}

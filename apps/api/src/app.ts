@@ -14,6 +14,8 @@ import { chatRouter } from './modules/chat/chat.routes.js';
 import { groupsRouter } from './modules/chat/groups.routes.js';
 import { funRouter } from './modules/fun/fun.routes.js';
 import { healthRouter } from './modules/health/health.routes.js';
+import { safetyRouter } from './modules/safety/safety.routes.js';
+import { storiesRouter } from './modules/stories/stories.routes.js';
 import { usersRouter } from './modules/users/users.routes.js';
 
 export type AppDependencies = Pick<Container, 'env' | 'logger' | 'health' | 'allowedOrigins'> &
@@ -34,6 +36,8 @@ export type AppDependencies = Pick<Container, 'env' | 'logger' | 'health' | 'all
       | 'groups'
       | 'bots'
       | 'stickers'
+      | 'stories'
+      | 'safety'
       | 'content'
     >
   >;
@@ -130,6 +134,12 @@ export function createApp(deps: AppDependencies): Express {
       v1.use(groupsRouter({ groups: deps.groups, limiter, requireAuth: authenticate }));
     }
     if (deps.bots) v1.use(botsRouter({ bots: deps.bots, requireAuth: authenticate }));
+    if (deps.stories) {
+      v1.use(storiesRouter({ stories: deps.stories, limiter, requireAuth: authenticate }));
+    }
+    if (deps.safety) {
+      v1.use(safetyRouter({ safety: deps.safety, limiter, requireAuth: authenticate }));
+    }
     const { stickers, content } = deps;
     if (stickers && content) {
       v1.use(funRouter({ stickers, content, limiter, requireAuth: authenticate }));

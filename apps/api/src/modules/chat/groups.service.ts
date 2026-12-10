@@ -95,6 +95,8 @@ export class GroupsService {
         id: { in: ids.filter((id) => !present.has(id)) },
         status: 'ACTIVE',
         username: { not: null },
+        // Someone who blocked you can't be pulled into your group.
+        blocking: { none: { blockedId: userId } },
       },
       select: { id: true, profile: { select: { displayName: true } } },
     });

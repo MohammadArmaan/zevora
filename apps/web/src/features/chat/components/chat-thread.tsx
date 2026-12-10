@@ -41,6 +41,7 @@ import { useConversation, useMessages } from '../api';
 import { formatDayLabel, formatLastSeen, isSameDay, titleOf } from '../format';
 import { SummaryDialog } from './ai-tools';
 import { ChatBotsDialog } from './chat-bots';
+import { safetyApi, useRefreshPeople } from '../safety';
 import { ChatAppearanceDialog, ChatInfoDialog } from './chat-dialogs';
 import { Composer } from './composer';
 import { ForwardDialog } from './forward-dialog';
@@ -90,7 +91,11 @@ export function ChatThread({ conversationId }: { conversationId: string }) {
   useEffect(() => {
     if (groupId && connection === 'online') void refreshGroupCall(groupId);
   }, [groupId, connection]);
-  const peerPresence = useChatStore((s) => (peer ? s.presence[peer.id] : undefined));
+  const blocked = conversation.data?.contact?.blocked ?? false;
+  const seen = useChatStore((s) => (peer ? s.presence[peer.id] : undefined));
+  // Nothing about someone you blocked: no presence, no typing.
+  const peerPresence = blocked ? undefined : seen;
+  const refreshPeople = useRefreshPeople();
 
   const scroller = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
@@ -219,7 +224,7 @@ export function ChatThread({ conversationId }: { conversationId: string }) {
   }
 
   const title = conversation.data ? titleOf(conversation.data) : '';
-  const typing = typingIds.length > 0;
+  const typing = typingIds.length > 0 && !blocked;
   const subtitle = !conversation.data
     ? ''
     : typing
@@ -236,7 +241,7 @@ export function ChatThread({ conversationId }: { conversationId: string }) {
       className="flex h-full min-h-0 flex-col"
       data-accent={look.accent}
     >
-      <header className="glass flex items-center gap-3 border-b px-3 py-3 md:px-5">
+      <header className="glass flex items-center gap-1.5 border-b px-2 py-2.5 sm:gap-3 sm:px-3 sm:py-3 md:px-5">
         <Button
           asChild
           variant="ghost"
@@ -255,9 +260,12 @@ export function ChatThread({ conversationId }: { conversationId: string }) {
               seed={peer?.id ?? conversationId}
               url={peer?.avatarUrl}
               presence={peerPresence?.state}
+              className="max-sm:[&>span:first-child]:size-9"
             />
             <div className="min-w-0">
-              <h2 className="truncate font-display text-lg leading-tight font-bold">{title}</h2>
+              <h2 className="truncate font-display text-base leading-tight font-bold sm:text-lg">
+                {title}
+              </h2>
               <p className="truncate text-xs text-muted-foreground" aria-live="polite">
                 {typing ? (
                   <span className="inline-flex items-center gap-1.5 font-medium text-primary">
@@ -277,7 +285,7 @@ export function ChatThread({ conversationId }: { conversationId: string }) {
         )}
         {conversation.data ? (
           <>
-            <div className="ml-auto flex items-center gap-1">
+            <div className="ml-auto flex shrink-0 items-center sm:gap-1">
               {(['VOICE', 'VIDEO'] as const).map((kind) => (
                 <Button
                   key={kind}
@@ -287,6 +295,7 @@ export function ChatThread({ conversationId }: { conversationId: string }) {
                   aria-label={kind === 'VIDEO' ? 'Start video call' : 'Start voice call'}
                   disabled={
                     (!peer && !isGroup) ||
+                    blocked ||
                     callPhase !== 'idle' ||
                     groupPhase !== 'idle' ||
                     connection !== 'online'
@@ -497,6 +506,22 @@ export function ChatThread({ conversationId }: { conversationId: string }) {
         <p className="glass mx-3 mb-3 rounded-3xl p-3 text-center text-sm text-muted-foreground md:mx-5 md:mb-5">
           Only admins can send messages in this group.
         </p>
+      ) : blocked && peer ? (
+        <div className="flex flex-wrap items-center justify-center gap-3 border-t px-4 py-4 text-sm">
+          <span className="text-muted-foreground">You blocked {title}.</span>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              void safetyApi
+                .unblock(peer.id)
+                .then(refreshPeople)
+                .catch((error: unknown) => toast.error(errorMessage(error)));
+            }}
+          >
+            Unblock
+          </Button>
+        </div>
       ) : (
         <Composer conversation={conversation.data} onSent={() => scrollToBottom(true)} />
       )}

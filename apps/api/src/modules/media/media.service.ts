@@ -195,6 +195,65 @@ export class MediaService {
     }
   }
 
+  /**
+   * A file of your own that belongs to no chat (story media). The caller decides which kinds
+   * are acceptable; pictures are re-encoded like any chat photo.
+   */
+  async storePersonal(
+    userId: string,
+    file: UploadedFile,
+    accept: { kinds: Array<'IMAGE' | 'VIDEO' | 'AUDIO'>; durationMs?: number | undefined },
+  ): Promise<MediaAsset> {
+    const storage = this.requireStorage();
+    const fileName = cleanFileName(file.originalname);
+    const detected = await detectFile(file.buffer, fileName, {
+      audio: accept.kinds.length === 1 && accept.kinds[0] === 'AUDIO',
+    });
+    const kind = detected.kind;
+    if (kind === 'DOCUMENT' || !accept.kinds.includes(kind)) {
+      throw new AppError('UNSUPPORTED_MEDIA_TYPE', 'That kind of file cannot be used here');
+    }
+    let { mime, ext } = detected;
+    let body = file.buffer;
+    let width: number | null = null;
+    let height: number | null = null;
+    if (kind === 'IMAGE') {
+      const processed = await this.processImage(file.buffer);
+      ({ body, mime, ext, width, height } = processed);
+    }
+    const id = randomUUID();
+    const storageKey = `stories/${userId}/${id}.${ext}`;
+    await storage.put(storageKey, body, mime);
+    return this.prisma.mediaAsset.create({
+      data: {
+        id,
+        ownerId: userId,
+        kind,
+        status: 'READY',
+        bucket: storage.bucket,
+        storageKey,
+        fileName,
+        declaredMime: mime,
+        detectedMime: mime,
+        sizeBytes: body.length,
+        width,
+        height,
+        durationMs: accept.durationMs ?? null,
+        processedAt: new Date(),
+      },
+    });
+  }
+
+  /** Removes files made by `storePersonal`. */
+  async removePersonal(userId: string, assets: Array<MediaAsset | null>): Promise<void> {
+    const own = assets.filter(
+      (a): a is MediaAsset => !!a && a.storageKey.startsWith(`stories/${userId}/`),
+    );
+    const storage = this.storage;
+    if (storage) await Promise.allSettled(own.map((a) => storage.delete(a.storageKey)));
+    await this.prisma.mediaAsset.deleteMany({ where: { id: { in: own.map((a) => a.id) } } });
+  }
+
   /** Fresh signed URLs for an asset the user may see (they belong to its conversation). */
   async refreshUrl(
     userId: string,

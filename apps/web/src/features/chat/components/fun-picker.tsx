@@ -86,7 +86,7 @@ function Stickers({ onSend }: { onSend: (id: string) => void }) {
   );
 }
 
-function Gifs({ onSend }: { onSend: (id: string) => void }) {
+export function Gifs({ onSend }: { onSend: (id: string) => void }) {
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
   const gifs = useQuery({ queryKey: ['gifs', query], queryFn: () => funApi.gifs(query) });

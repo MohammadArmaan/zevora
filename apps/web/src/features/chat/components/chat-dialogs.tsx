@@ -17,6 +17,7 @@ import { errorMessage } from '@/lib/api/errors';
 import { wallpaperStyle } from '@/lib/wallpapers';
 import { useSetChatAppearance } from '../api';
 import { checkFile, uploadAttachment } from '../media';
+import { ContactControls } from './contact-controls';
 import { GroupInfo } from './group-info';
 import { UserAvatar } from './user-avatar';
 
@@ -180,6 +181,14 @@ export function ChatInfoDialog({
             ) : null}
             {peer.motto ? <p className="mt-2 text-sm font-medium italic">“{peer.motto}”</p> : null}
             {peer.about ? <p className="mt-2 text-sm text-muted-foreground">{peer.about}</p> : null}
+            {conversation.contact?.alias ? (
+              <p className="text-xs text-muted-foreground">
+                Their name: {conversation.contact.realName}
+              </p>
+            ) : null}
+            <div className="mt-4 w-full">
+              <ContactControls key={conversation.id} conversation={conversation} />
+            </div>
           </div>
         ) : (
           <GroupInfo conversation={conversation} />

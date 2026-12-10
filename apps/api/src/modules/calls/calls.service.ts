@@ -15,6 +15,7 @@ import type { ObjectStorage } from '../../infra/storage.js';
 import { AppError } from '../../lib/app-error.js';
 import type { ConversationsService } from '../chat/conversations.service.js';
 import { toUserSummary, userSummaryInclude } from '../chat/mappers.js';
+import { aliasesOf, requireNotBlocked } from '../safety/blocks.js';
 import type { MessagesService } from '../chat/messages.service.js';
 import type { RealtimeHub } from '../realtime/hub.js';
 
@@ -123,6 +124,7 @@ export class CallsService {
     if (conversation.type !== 'DIRECT') {
       throw new AppError('VALIDATION_FAILED', 'Group calls are not available yet');
     }
+    await requireNotBlocked(this.prisma, userId, input.conversationId);
     const peer = await this.prisma.conversationMember.findFirst({
       where: { conversationId: input.conversationId, userId: { not: userId }, leftAt: null },
       select: { userId: true },
@@ -153,9 +155,11 @@ export class CallsService {
       where: { id: userId },
       include: userSummaryInclude,
     });
+    const from = await toUserSummary(caller, this.storage);
+    const alias = (await aliasesOf(this.prisma, peer.userId, [userId])).get(userId);
     this.hub.toUser(peer.userId, 'call:incoming', {
       call: toDto(state),
-      from: await toUserSummary(caller, this.storage),
+      from: alias ? { ...from, displayName: alias } : from,
     });
     this.ringTimers.set(
       state.id,

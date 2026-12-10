@@ -1,6 +1,6 @@
 'use client';
 
-import { LogOut, MessageCircle, Settings, ShieldCheck } from 'lucide-react';
+import { CircleDashed, LogOut, MessageCircle, Settings, ShieldCheck } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Suspense, type ReactNode } from 'react';
@@ -17,6 +17,7 @@ import {
 import { useLogout, useMe } from '@/features/auth/api';
 import { useConversations } from '@/features/chat/api';
 import { UserAvatar } from '@/features/chat/components/user-avatar';
+import { useStories } from '@/features/stories/api';
 import { cn } from '@/lib/utils';
 
 // Only features that exist are listed; Calls, Calendar and AI join as their stages land.
@@ -28,10 +29,16 @@ const NAV = [
     match: (p: string) => p === '/app' || p.startsWith('/app/c/'),
   },
   {
+    href: '/app/stories',
+    label: 'Stories',
+    icon: CircleDashed,
+    match: (p: string) => p === '/app/stories',
+  },
+  {
     href: '/app/settings',
     label: 'Profile',
     icon: Settings,
-    match: (p: string) => p === '/app/settings',
+    match: (p: string) => p.startsWith('/app/settings') && !p.startsWith('/app/settings/security'),
   },
   {
     href: '/app/settings/security',
@@ -46,8 +53,15 @@ function useTotalUnread() {
   return conversations?.reduce((sum, c) => sum + c.unreadCount, 0) ?? 0;
 }
 
+/** A dot on Stories when someone has posted something you have not seen. */
+function useNewStories() {
+  const feed = useStories().data;
+  return !!feed?.items.some((g) => !g.mine && g.stories.some((s) => !s.seen));
+}
+
 function RailNav({ totalUnread }: { totalUnread: number }) {
   const pathname = usePathname();
+  const newStories = useNewStories();
   return (
     <nav aria-label="Main" className="flex flex-1 flex-col items-center gap-2">
       {NAV.map(({ href, label, icon: Icon, match }) => {
@@ -65,6 +79,9 @@ function RailNav({ totalUnread }: { totalUnread: number }) {
             )}
           >
             <Icon className="size-5" aria-hidden />
+            {href === '/app/stories' && newStories ? (
+              <span className="absolute top-1.5 right-1.5 size-2.5 rounded-full bg-brand" />
+            ) : null}
             {href === '/app' && totalUnread > 0 ? (
               <span className="absolute -top-1 -right-1 grid h-5 min-w-5 place-items-center rounded-full bg-foreground px-1 text-[10px] font-bold text-background">
                 {totalUnread > 99 ? '99+' : totalUnread}
@@ -77,16 +94,9 @@ function RailNav({ totalUnread }: { totalUnread: number }) {
   );
 }
 
-function MobileNav({
-  totalUnread,
-  signedIn,
-  onSignOut,
-}: {
-  totalUnread: number;
-  signedIn: boolean;
-  onSignOut: () => void;
-}) {
+function MobileNav({ totalUnread }: { totalUnread: number }) {
   const pathname = usePathname();
+  const newStories = useNewStories();
   return (
     <nav
       aria-label="Main"
@@ -100,28 +110,23 @@ function MobileNav({
             href={href}
             aria-current={active ? 'page' : undefined}
             className={cn(
-              'relative flex flex-col items-center gap-0.5 rounded-2xl px-5 py-1.5 text-[11px] font-medium',
+              'relative flex flex-col items-center gap-0.5 rounded-2xl px-4 py-1.5 text-[11px] font-medium',
               active ? 'text-primary' : 'text-muted-foreground',
             )}
           >
             <Icon className="size-5" aria-hidden />
             {label}
+            {href === '/app/stories' && newStories ? (
+              <span className="absolute top-1 right-4 size-2 rounded-full bg-brand" />
+            ) : null}
             {href === '/app' && totalUnread > 0 ? (
-              <span className="absolute top-0 right-3 grid h-4 min-w-4 place-items-center rounded-full bg-brand px-1 text-[9px] font-bold text-white">
+              <span className="absolute top-0 right-2 grid h-4 min-w-4 place-items-center rounded-full bg-brand px-1 text-[9px] font-bold text-white">
                 {totalUnread > 99 ? '99+' : totalUnread}
               </span>
             ) : null}
           </Link>
         );
       })}
-      {signedIn ? (
-        <button
-          onClick={onSignOut}
-          className="flex flex-col items-center gap-0.5 px-5 py-1.5 text-[11px] font-medium text-muted-foreground"
-        >
-          <LogOut className="size-5" aria-hidden /> Sign out
-        </button>
-      ) : null}
     </nav>
   );
 }
@@ -173,7 +178,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <main className="min-h-0 min-w-0 flex-1 overflow-y-auto">{children}</main>
 
       <Suspense fallback={null}>
-        <MobileNav totalUnread={totalUnread} signedIn={!!me} onSignOut={() => logout.mutate()} />
+        <MobileNav totalUnread={totalUnread} />
       </Suspense>
     </div>
   );

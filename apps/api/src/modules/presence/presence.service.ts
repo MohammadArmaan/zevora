@@ -2,6 +2,7 @@ import type { PresenceEntry, PresenceState } from '@zevora/contracts';
 import type { PrismaClient } from '@zevora/db';
 import type { Redis } from 'ioredis';
 import type { Logger } from '../../infra/logger.js';
+import { blockedWith } from '../safety/blocks.js';
 
 /** A connection that hasn't heartbeated for this long is treated as gone (crashed instance). */
 export const PRESENCE_STALE_MS = 75_000;
@@ -102,8 +103,9 @@ export class PresenceService {
       select: { userId: true },
       distinct: ['userId'],
     });
+    const blocked = await blockedWith(this.prisma, requesterId);
     return this.lookup(
-      shared.map((m) => m.userId),
+      shared.map((m) => m.userId).filter((id) => !blocked.has(id)),
       true,
     );
   }

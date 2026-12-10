@@ -476,7 +476,7 @@ export function Composer({
             onError={(message) => toast.error(message)}
           />
         ) : (
-          <div className="flex items-end gap-1.5">
+          <div className="flex items-end gap-1.5 max-sm:flex-wrap">
             <Popover open={attachOpen} onOpenChange={setAttachOpen}>
               <PopoverTrigger asChild>
                 <Button
@@ -626,7 +626,7 @@ export function Composer({
                   }
                 }
               }}
-              className="max-h-40 min-h-10 flex-1 resize-none bg-transparent px-2 py-2 text-[15px] outline-none placeholder:text-muted-foreground"
+              className="max-h-40 min-h-10 min-w-0 flex-1 resize-none bg-transparent px-2 py-2 text-base outline-none placeholder:text-muted-foreground max-sm:order-first max-sm:basis-full sm:text-[15px]"
             />
             {conversation?.aiEnabled && !editTarget ? (
               <SuggestButton
@@ -640,7 +640,7 @@ export function Composer({
                 type="submit"
                 size="icon"
                 variant="brand"
-                className="rounded-full"
+                className="rounded-full max-sm:ml-auto"
                 disabled={!hasPayload}
                 aria-label={editTarget ? 'Save edit' : 'Send'}
               >
@@ -651,7 +651,7 @@ export function Composer({
                 type="button"
                 size="icon"
                 variant="brand"
-                className="rounded-full"
+                className="rounded-full max-sm:ml-auto"
                 aria-label="Record voice message"
                 onClick={() => setRecording(true)}
               >

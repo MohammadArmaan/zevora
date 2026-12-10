@@ -186,6 +186,16 @@ export const conversationDtoSchema = z.object({
   description: z.string().nullable(),
   /** For DIRECT conversations: the other person. */
   peer: userSummarySchema.nullable(),
+  /** Your private settings for the other person in a DIRECT chat. */
+  contact: z
+    .object({
+      /** The name they chose; `peer.displayName` shows your nickname when you set one. */
+      realName: z.string(),
+      alias: z.string().nullable(),
+      blocked: z.boolean(),
+    })
+    .nullable()
+    .default(null),
   members: z.array(conversationMemberDtoSchema),
   lastSeq: z.number().int().nonnegative(),
   lastMessage: messageDtoSchema.nullable(),
