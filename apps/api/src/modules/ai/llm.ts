@@ -70,3 +70,46 @@ export class GroqProvider implements LlmProvider {
     return body.choices?.[0]?.message?.content?.trim() ?? '';
   }
 }
+
+export interface SpeechToText {
+  /** The words in a short recording; empty when nothing was said. */
+  transcribe(audio: Buffer, mimeType: string): Promise<string>;
+}
+
+const STT_URL = 'https://api.groq.com/openai/v1/audio/transcriptions';
+
+export class GroqSpeechToText implements SpeechToText {
+  constructor(
+    private readonly apiKey: string,
+    private readonly model: string,
+  ) {}
+
+  async transcribe(audio: Buffer, mimeType: string): Promise<string> {
+    const form = new FormData();
+    // Groq picks the decoder from the file name.
+    const extension = mimeType.includes('mp4') ? 'mp4' : mimeType.includes('ogg') ? 'ogg' : 'webm';
+    form.append('file', new Blob([new Uint8Array(audio)], { type: mimeType }), `a.${extension}`);
+    form.append('model', this.model);
+    form.append('response_format', 'verbose_json');
+    form.append('temperature', '0');
+    const response = await fetch(STT_URL, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${this.apiKey}` },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+      body: form,
+    });
+    if (!response.ok) throw new Error(`Groq answered ${response.status}`);
+    const body = (await response.json()) as {
+      segments?: Array<{ text: string; no_speech_prob?: number }>;
+      text?: string;
+    };
+    // Whisper invents phrases for silence and noise; it also says how likely that is.
+    const spoken = body.segments
+      ? body.segments
+          .filter((s) => (s.no_speech_prob ?? 0) < 0.6)
+          .map((s) => s.text)
+          .join('')
+      : (body.text ?? '');
+    return spoken.trim();
+  }
+}

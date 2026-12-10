@@ -56,6 +56,8 @@ const toDto = (state: CallState): CallDto => ({
 export class CallsService {
   private readonly ringTimers = new Map<string, NodeJS.Timeout>();
   private readonly graceTimers = new Map<string, NodeJS.Timeout>();
+  /** Set by the container: whatever has to wrap up when a call is over. */
+  onEnded?: (conversationId: string) => Promise<void>;
 
   constructor(
     private readonly redis: Redis,
@@ -227,6 +229,13 @@ export class CallsService {
     return theirs;
   }
 
+  /** Whether this person is on a connected call in this chat right now. */
+  async isOnCall(userId: string, conversationId: string): Promise<boolean> {
+    const callId = await this.redis.get(busyKey(userId));
+    const state = callId ? await this.load(callId) : null;
+    return state?.conversationId === conversationId && state.status === 'ACTIVE';
+  }
+
   /** A device went away: end the call it was ringing, or give a live call a moment to recover. */
   async onDisconnect(userId: string, socketId: string): Promise<void> {
     const callId = await this.redis.get(busyKey(userId));
@@ -280,5 +289,7 @@ export class CallsService {
     } catch (error) {
       this.logger.warn({ err: error, callId }, 'failed to record call in chat history');
     }
+    // Not awaited: wrapping up must not delay hanging up.
+    void this.onEnded?.(state.conversationId);
   }
 }

@@ -2,6 +2,7 @@
  * Typed Socket.IO event maps. Event names exist ONLY here (see docs/SOCKET_EVENTS.md).
  * Every client→server mutation resolves through an ack (`Ack<T>`).
  */
+import type { CallNotesDto } from '../call-notes';
 import type {
   ConversationDto,
   DeleteMessageInput,
@@ -105,6 +106,8 @@ export interface ServerToClientEvents {
 
   /** You were added to a conversation (new DM or group). */
   'conversation:joined': (payload: { conversation: ConversationDto }) => void;
+  /** Note-taking on this chat's call started, changed who is included, or ended (null). */
+  'callnotes:updated': (payload: { conversationId: string; notes: CallNotesDto | null }) => void;
   /** You left or were removed: drop the chat. */
   'conversation:removed': (payload: { conversationId: string }) => void;
   'message:new': (payload: { message: MessageDto }) => void;

@@ -8,7 +8,7 @@
 2. **Structured, validated output.** Every structured response is parsed by a Zod schema. If it fails, there is one repair retry, then a typed failure. Unvalidated model output never reaches the DB.
 3. **Authorized context only.** Retrieval runs as the requesting user. It only returns messages that user is allowed to read (membership + `joinedAtSeq` + not deleted + conversation `aiEnabled`).
 4. **Facts vs inference.** Answers separate retrieved facts (with source message IDs) from model inference.
-5. **Human in the loop.** AI posts into a chat only in these cases: a member calls Zevora AI or a bot; a bot that a chat manager set to answer questions sees a message ending in "?"; or a member has turned on "Reply for me", which posts under their name with a visible "Auto-reply" label. It never passes itself off as a person typing, never confirms events and never acts in calls without visible consent.
+5. **Human in the loop.** AI posts into a chat only in these cases: a member calls Zevora AI or a bot; a bot that a chat manager set to answer questions sees a message ending in "?"; or a member has turned on "Reply for me", which posts under their name with a visible "Auto-reply" label. It never passes itself off as a person typing, never confirms events and never acts in calls without visible consent. On calls, a person's speech is transcribed only after they agree, and everyone on the call can see that notes are being taken.
 6. **Metered on the server.** Token counts come from provider responses; audio seconds come from server-measured media duration.
 
 ## 1a. What is built today
@@ -19,8 +19,9 @@
 - **Private help:** `POST /conversations/:id/ai/summary` and `/ai/suggest`; limited to what the asker can see.
 - **Per-chat bot behaviour:** chat managers give Zevora AI or an installed bot extra notes for that chat, and can let a bot answer questions without being tagged. Stored in `conversations.settings.botSettings`.
 - **Reply for me** (`auto-reply.service.ts`): answers direct messages (groups only on @mention, if allowed) for someone who is away, using their instructions in `preferences.autoReply`. Limits: one per chat per 2 minutes, paused for 10 minutes after the person writes there, at most 2 per message, off where the chat has AI off, and auto-replies never trigger further replies.
+- **Call notes** (`call-notes.service.ts`): each consenting browser records its own microphone in 20–35 s pieces (silence and muted time are not sent) and uploads them for transcription with Groq Whisper (`AI_MODEL_STT`). Audio is never stored. The transcript lives in Redis and is deleted once the summary is posted; long calls are folded into running notes. Limits: 6 pieces a minute per person and 18 for the whole server, because Groq's free tier allows 20, so about 9 people can be transcribed at once.
 - **Controls:** `PUT /conversations/:id/ai` turns it off per chat (either person in a DM, admins in a group); on by default. Tone is the `aiTone` preference. 20 requests per person per 10 minutes.
-- **Data leaves the server:** the names and text of recent messages are sent to Groq. Say so in the privacy policy before launch.
+- **Data leaves the server:** the names and text of recent messages, and call audio from people who agreed to notes, are sent to Groq. Say so in the privacy policy before launch.
 
 The sections below are the wider design; the rest is not built yet.
 

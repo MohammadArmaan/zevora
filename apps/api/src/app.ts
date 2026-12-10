@@ -7,6 +7,7 @@ import type { Container } from './container.js';
 import { requireAuth } from './middleware/auth.js';
 import { errorHandler, notFoundHandler } from './middleware/errors.js';
 import { aiRouter } from './modules/ai/ai.routes.js';
+import { callNotesRouter } from './modules/ai/call-notes.routes.js';
 import { authRouter } from './modules/auth/auth.routes.js';
 import { botsRouter } from './modules/bots/bots.routes.js';
 import { chatRouter } from './modules/chat/chat.routes.js';
@@ -29,6 +30,7 @@ export type AppDependencies = Pick<Container, 'env' | 'logger' | 'health' | 'all
       | 'messages'
       | 'media'
       | 'ai'
+      | 'callNotes'
       | 'groups'
       | 'bots'
       | 'stickers'
@@ -121,6 +123,9 @@ export function createApp(deps: AppDependencies): Express {
       chatRouter({ conversations, messages, media, users, limiter, requireAuth: authenticate }),
     );
     if (deps.ai) v1.use(aiRouter({ ai: deps.ai, requireAuth: authenticate }));
+    if (deps.callNotes) {
+      v1.use(callNotesRouter({ notes: deps.callNotes, requireAuth: authenticate }));
+    }
     if (deps.groups) {
       v1.use(groupsRouter({ groups: deps.groups, limiter, requireAuth: authenticate }));
     }

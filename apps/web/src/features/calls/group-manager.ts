@@ -1,5 +1,5 @@
 import type { CallKind, GroupCallDto, GroupCallJoin } from '@zevora/contracts';
-import { Room, RoomEvent } from 'livekit-client';
+import { Room, RoomEvent, Track } from 'livekit-client';
 import { toast } from 'sonner';
 import { liveSocket } from '../chat/live';
 import { emitWithAck, type ChatSocket } from '../chat/socket';
@@ -10,6 +10,13 @@ import { startRingtone, stopRingtone } from './ringtone';
 const store = () => useGroupCallStore.getState();
 
 let room: Room | null = null;
+
+/** Your own microphone on the current group call, for note taking. */
+export function groupCallMic() {
+  const publication = room?.localParticipant.getTrackPublication(Track.Source.Microphone);
+  const track = publication?.track?.mediaStreamTrack;
+  return track ? { track, muted: publication.isMuted } : null;
+}
 
 function describe(error: unknown): string {
   const name = error instanceof DOMException ? error.name : '';

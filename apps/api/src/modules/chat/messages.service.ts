@@ -204,7 +204,8 @@ export class MessagesService {
     conversationId: string,
     input: {
       body: string;
-      replyToMessageId: string;
+      /** The message being answered, if any (call notes answer none). */
+      replyToMessageId?: string | undefined;
       requestedBy: string;
       /** Set when a user-made bot is answering rather than Zevora AI. */
       bot?: { id: string; name: string; emoji: string } | undefined;
@@ -224,7 +225,7 @@ export class MessagesService {
           type: 'TEXT',
           body: input.body,
           clientMessageId: randomUUID(),
-          replyToMessageId: input.replyToMessageId,
+          replyToMessageId: input.replyToMessageId ?? null,
           metadata: {
             ai: true,
             requestedBy: input.requestedBy,

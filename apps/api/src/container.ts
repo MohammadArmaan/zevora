@@ -20,7 +20,13 @@ import { StickersService } from './modules/fun/stickers.service.js';
 import { AutoReplyService } from './modules/ai/auto-reply.service.js';
 import { GroupsService } from './modules/chat/groups.service.js';
 import { AiService } from './modules/ai/ai.service.js';
-import { GroqProvider, type LlmProvider } from './modules/ai/llm.js';
+import {
+  GroqProvider,
+  GroqSpeechToText,
+  type LlmProvider,
+  type SpeechToText,
+} from './modules/ai/llm.js';
+import { CallNotesService } from './modules/ai/call-notes.service.js';
 import { EmailAutomations } from './modules/mail/automations.service.js';
 import { BullEmailQueue, emailProcessor, type EmailQueue } from './modules/mail/email-queue.js';
 import { HttpImageFetcher, type ImageFetcher } from './modules/users/remote-image.js';
@@ -59,6 +65,7 @@ export interface Container {
   groupCalls: GroupCallsService;
   automations: EmailAutomations;
   ai: AiService;
+  callNotes: CallNotesService;
   groups: GroupsService;
   bots: BotsService;
   stickers: StickersService;
@@ -79,6 +86,9 @@ export interface ContainerOverrides {
   imageFetcher?: ImageFetcher;
   linkFetcher?: LinkFetcher;
   llm?: LlmProvider;
+  stt?: SpeechToText;
+  /** How long call notes wait for the last recordings. */
+  notesGraceMs?: number;
   content?: ContentSource;
 }
 
@@ -202,6 +212,24 @@ export async function createContainer(
     env,
     logger,
   );
+  const stt =
+    overrides.stt ??
+    (env.GROQ_API_KEY ? new GroqSpeechToText(env.GROQ_API_KEY, env.AI_MODEL_STT) : undefined);
+  const callNotes = new CallNotesService(
+    redis,
+    prisma,
+    conversations,
+    messages,
+    hub,
+    limiter,
+    llm,
+    stt,
+    [calls, groupCalls],
+    logger,
+    overrides.notesGraceMs,
+  );
+  calls.onEnded = (conversationId) => callNotes.finish(conversationId);
+  groupCalls.onEnded = (conversationId) => callNotes.finish(conversationId);
   const groups = new GroupsService(prisma, conversations, messages, hub, (userId, id) =>
     groupCalls.evict(userId, id),
   );
@@ -240,6 +268,7 @@ export async function createContainer(
     groupCalls,
     automations,
     ai,
+    callNotes,
     groups,
     bots,
     stickers,

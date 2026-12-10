@@ -81,6 +81,8 @@ const envSchema = z.object({
   GROQ_API_KEY: optional(z.string().min(1)),
   AI_MODEL_DEFAULT: z.preprocess(blankAsUndefined, z.string().default('openai/gpt-oss-120b')),
   AI_MODEL_FAST: z.preprocess(blankAsUndefined, z.string().default('openai/gpt-oss-20b')),
+  /** Speech-to-text, used for call notes. */
+  AI_MODEL_STT: z.preprocess(blankAsUndefined, z.string().default('whisper-large-v3-turbo')),
 
   /** Free key from developers.giphy.com; unset = no GIF search. */
   GIPHY_API_KEY: optional(z.string().min(1)),

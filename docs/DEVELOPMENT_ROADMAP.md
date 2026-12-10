@@ -68,6 +68,12 @@ Decisions worth knowing:
 - Bots designed and tuned per chat; a general assistant that replies for someone who is busy.
 - Later, after the SaaS stage: a movie-ticket booking bot (needs paid bookings and a ticketing provider).
 
+### Call notes ✅ (2026-12-10) — the last free feature
+
+A note taker (Zevora AI or one of the chat's bots) on one-to-one and group calls: opt-in per person, summary so far, and notes posted to the chat when the call ends.
+
+**Everything from here on is built under the SaaS layer** (Stage 8): the image editor and stories (phases C and D), the movie-ticket booking bot and the remaining stages.
+
 ## Stage 4 — Media & location
 
 Presigned/multipart uploads, magic-byte validation, sharp/ffmpeg processing, galleries, documents, voice notes (record + waveform), static location, live location (precision pipeline), MapLibre + self-hosted PMTiles, status updates, the sticker/GIF library (own) + upload.
