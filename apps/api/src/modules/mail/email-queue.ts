@@ -12,6 +12,8 @@ export interface EmailQueue {
   schedule(job: MailJob, delayMs: number, jobId: string): Promise<void>;
   /** Runs a scheduled job now instead of waiting. No-op if it already ran. */
   promote(jobId: string): Promise<void>;
+  /** Drops a scheduled job. No-op if it already ran. */
+  cancel(jobId: string): Promise<void>;
 }
 
 /** What a worker does for each kind of job. */
@@ -50,6 +52,10 @@ export class BullEmailQueue implements EmailQueue {
     await job?.promote().catch(() => undefined);
   }
 
+  async cancel(jobId: string): Promise<void> {
+    await this.queue.remove(jobId);
+  }
+
   close(): Promise<void> {
     return this.queue.close();
   }
@@ -59,6 +65,7 @@ export class BullEmailQueue implements EmailQueue {
 export class InlineEmailQueue implements EmailQueue {
   readonly scheduled: Array<{ job: MailJob; delayMs: number; jobId: string }> = [];
   readonly promoted: string[] = [];
+  readonly cancelled: string[] = [];
 
   constructor(private readonly mailer: Mailer) {}
 
@@ -67,12 +74,19 @@ export class InlineEmailQueue implements EmailQueue {
   }
 
   schedule(job: MailJob, delayMs: number, jobId: string): Promise<void> {
+    // Same rule BullMQ enforces, so tests catch what production would reject.
+    if (jobId.includes(':')) return Promise.reject(new Error('Custom Id cannot contain :'));
     this.scheduled.push({ job, delayMs, jobId });
     return Promise.resolve();
   }
 
   promote(jobId: string): Promise<void> {
     this.promoted.push(jobId);
+    return Promise.resolve();
+  }
+
+  cancel(jobId: string): Promise<void> {
+    this.cancelled.push(jobId);
     return Promise.resolve();
   }
 }

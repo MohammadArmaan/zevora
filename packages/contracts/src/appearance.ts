@@ -70,6 +70,18 @@ const preferenceFields = {
   notificationPreview: z.boolean(),
   /** A short email when you have unread messages and are away from the app. */
   emailNotifications: z.boolean(),
+  /** How Zevora AI talks to you. */
+  aiTone: z.enum(['roast', 'chill']),
+  /** Zevora AI answers for you when you are busy. Replies are always labelled as automatic. */
+  autoReply: z.object({
+    enabled: z.boolean(),
+    when: z.enum(['away', 'always']),
+    /** In groups, only when someone @mentions you. */
+    groups: z.boolean(),
+    instructions: z.string().max(1000),
+    /** Per-chat override of `enabled`. */
+    chats: z.record(z.string().max(64), z.enum(['on', 'off'])),
+  }),
 };
 
 /** Look-and-behaviour settings. Every field has a default, so `{}` is a valid, complete set. */
@@ -85,6 +97,14 @@ export const preferencesSchema = z.object({
   desktopNotifications: preferenceFields.desktopNotifications.default(false),
   notificationPreview: preferenceFields.notificationPreview.default(true),
   emailNotifications: preferenceFields.emailNotifications.default(true),
+  aiTone: preferenceFields.aiTone.default('roast'),
+  autoReply: preferenceFields.autoReply.default({
+    enabled: false,
+    when: 'away',
+    groups: false,
+    instructions: '',
+    chats: {},
+  }),
 });
 export type Preferences = z.infer<typeof preferencesSchema>;
 

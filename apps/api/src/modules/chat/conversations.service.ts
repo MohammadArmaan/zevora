@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Prisma, type PrismaClient } from '@zevora/db';
 import {
+  groupSettingsSchema,
   wallpaperInputSchema,
   type ChatAppearanceDto,
   type ChatAppearanceInput,
@@ -14,6 +15,16 @@ import type { ObjectStorage } from '../../infra/storage.js';
 import { AppError } from '../../lib/app-error.js';
 import type { RealtimeHub } from '../realtime/hub.js';
 import { messageInclude, toMessageDto, toUserSummary, userSummaryInclude } from './mappers.js';
+
+/** Shape of `conversations.settings`. */
+export interface ChatSettings {
+  aiEnabled?: boolean;
+  onlyAdminsSend?: boolean;
+  onlyAdminsEditInfo?: boolean;
+  onlyAdminsAdd?: boolean;
+  /** Keyed by bot id, or "zevora" for the built-in assistant. */
+  botSettings?: Record<string, { notes: string; answersQuestions: boolean }>;
+}
 
 const LIST_LIMIT = 200;
 const WALLPAPER_URL_TTL_SECONDS = 12 * 3600;
@@ -59,6 +70,7 @@ export class ConversationsService {
           include: { user: { include: userSummaryInclude } },
           orderBy: { joinedAt: 'asc' },
         },
+        bots: { include: { bot: true }, orderBy: { createdAt: 'asc' } },
       },
     });
     const lastMessages = await this.prisma.message.findMany({
@@ -111,6 +123,8 @@ export class ConversationsService {
             ? (members.find((m) => m.user.id !== userId)?.user ?? null)
             : null;
         const last = lastByConversation.get(conversation.id);
+        const settings = conversation.settings as ChatSettings;
+        const manages = conversation.type === 'DIRECT' || mine.role !== 'MEMBER';
         return {
           id: conversation.id,
           type: conversation.type,
@@ -124,6 +138,18 @@ export class ConversationsService {
           unreadCount: mine.unreadCount,
           mutedUntil: mine.mutedUntil?.toISOString() ?? null,
           pinnedAt: mine.pinnedAt?.toISOString() ?? null,
+          aiEnabled: settings.aiEnabled !== false,
+          groupSettings: groupSettingsSchema.parse(conversation.settings ?? {}),
+          assistantNotes: manages ? (settings.botSettings?.zevora?.notes ?? '') : '',
+          bots: conversation.bots.map(({ bot }) => ({
+            notes: manages ? (settings.botSettings?.[bot.id]?.notes ?? '') : '',
+            answersQuestions: settings.botSettings?.[bot.id]?.answersQuestions ?? false,
+            id: bot.id,
+            name: bot.name,
+            handle: bot.handle,
+            emoji: bot.emoji,
+            mine: bot.ownerId === userId,
+          })),
           appearance: await this.appearanceDto(mine.appearance, images),
           createdAt: conversation.createdAt.toISOString(),
           updatedAt: conversation.updatedAt.toISOString(),

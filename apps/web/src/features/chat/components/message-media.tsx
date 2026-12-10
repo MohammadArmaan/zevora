@@ -47,6 +47,12 @@ function useFreshAttachment(attachment: AttachmentDto) {
   return { attachment: current, onError };
 }
 
+export function StickerImage({ attachment }: { attachment: AttachmentDto }) {
+  const { attachment: a, onError } = useFreshAttachment(attachment);
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={a.url} alt="Sticker" onError={onError} className="size-40 object-contain" />;
+}
+
 function Visual({
   attachment,
   onOpen,

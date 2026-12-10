@@ -1,4 +1,4 @@
-import type { ConversationDto, MessageDto } from '@zevora/contracts';
+import { ASSISTANT_NAME, type ConversationDto, type MessageDto } from '@zevora/contracts';
 import { formatDuration } from './media';
 
 const timeFmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -67,10 +67,21 @@ export function describeMessage(
   const body = previewText(message);
   if (message.senderId === meId) return `You: ${body}`;
   if (conversation.type !== 'DIRECT') {
-    const sender = conversation.members.find((m) => m.user.id === message.senderId)?.user;
-    return `${sender?.displayName.split(' ')[0] ?? 'Someone'}: ${body}`;
+    return `${senderName(message, conversation).split(' ')[0]}: ${body}`;
   }
   return body;
+}
+
+/** Who wrote a (non-system) message. No sender means the assistant, or a deleted account. */
+export function senderName(
+  message: { senderId: string | null; metadata?: Record<string, unknown> },
+  conversation: ConversationDto,
+): string {
+  const bot = message.metadata?.bot as { name: string } | undefined;
+  if (bot) return bot.name;
+  if (message.metadata?.ai) return ASSISTANT_NAME;
+  const sender = conversation.members.find((m) => m.user.id === message.senderId)?.user;
+  return sender?.displayName ?? 'Someone';
 }
 
 /** Short text standing in for a message's content (list previews, quoted replies, forwards). */
@@ -92,6 +103,8 @@ export function previewText(
       return `🎤 Voice message${first?.durationMs ? ` (${formatDuration(first.durationMs)})` : ''}`;
     case 'DOCUMENT':
       return `📄 ${first?.fileName ?? 'Document'}`;
+    case 'STICKER':
+      return '🏷️ Sticker';
     case 'LOCATION':
       return '📍 Location';
     case 'CONTACT':
@@ -116,7 +129,8 @@ export function systemText(
   const actor =
     actorId === meId
       ? 'You'
-      : (conversation.members.find((m) => m.user.id === actorId)?.user.displayName ?? 'Someone');
+      : (conversation.members.find((m) => m.user.id === actorId)?.user.displayName ??
+        (event === 'MEMBER_LEFT' ? String(message.metadata.targetName) : 'Someone'));
   if (event === 'CALL') {
     const kind = message.metadata.callKind === 'VIDEO' ? 'video' : 'voice';
     const outcome = message.metadata.outcome;
@@ -141,6 +155,31 @@ export function systemText(
     return `${kind === 'video' ? 'Video' : 'Voice'} call${length}`;
   }
   if (event === 'GROUP_CREATED') return `${actor} created this group`;
+  const { targetId, targetName, title, names, onlyAdmins } = message.metadata;
+  const target = targetId === meId ? 'you' : String(targetName ?? 'someone');
+  switch (event) {
+    case 'GROUP_RENAMED':
+      return `${actor} renamed the group to “${String(title)}”`;
+    case 'SEND_RESTRICTED':
+      return onlyAdmins
+        ? `${actor} changed this group so only admins can send messages`
+        : `${actor} let everyone send messages`;
+    case 'MEMBERS_ADDED': {
+      const ids = Array.isArray(message.metadata.targetIds) ? message.metadata.targetIds : [];
+      const added = (Array.isArray(names) ? names : []).map((name, i) =>
+        ids[i] === meId ? 'you' : String(name),
+      );
+      return `${actor} added ${added.join(', ')}`;
+    }
+    case 'MEMBER_LEFT':
+      return `${actor} left`;
+    case 'MEMBER_REMOVED':
+      return `${actor} removed ${target}`;
+    case 'ADMIN_ADDED':
+      return `${actor} made ${target} an admin`;
+    case 'ADMIN_REMOVED':
+      return `${actor} removed ${target} as admin`;
+  }
   return 'Conversation updated';
 }
 

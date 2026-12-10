@@ -14,6 +14,13 @@ import { GoogleAuthService } from './modules/auth/google.service.js';
 import { SessionService } from './modules/auth/session.service.js';
 import { TokenService } from './modules/auth/token.service.js';
 import { HealthService } from './modules/health/health.service.js';
+import { BotsService } from './modules/bots/bots.service.js';
+import { WebContentSource, type ContentSource } from './modules/fun/content-source.js';
+import { StickersService } from './modules/fun/stickers.service.js';
+import { AutoReplyService } from './modules/ai/auto-reply.service.js';
+import { GroupsService } from './modules/chat/groups.service.js';
+import { AiService } from './modules/ai/ai.service.js';
+import { GroqProvider, type LlmProvider } from './modules/ai/llm.js';
 import { EmailAutomations } from './modules/mail/automations.service.js';
 import { BullEmailQueue, emailProcessor, type EmailQueue } from './modules/mail/email-queue.js';
 import { HttpImageFetcher, type ImageFetcher } from './modules/users/remote-image.js';
@@ -51,6 +58,11 @@ export interface Container {
   calls: CallsService;
   groupCalls: GroupCallsService;
   automations: EmailAutomations;
+  ai: AiService;
+  groups: GroupsService;
+  bots: BotsService;
+  stickers: StickersService;
+  content: ContentSource;
   presence: PresenceService;
   mailer: Mailer;
   processors: ProcessorRegistry;
@@ -66,6 +78,8 @@ export interface ContainerOverrides {
   googleClient?: GoogleOAuthClient | null;
   imageFetcher?: ImageFetcher;
   linkFetcher?: LinkFetcher;
+  llm?: LlmProvider;
+  content?: ContentSource;
 }
 
 /**
@@ -151,6 +165,32 @@ export async function createContainer(
     logger,
     automations,
   );
+  const llm =
+    overrides.llm ??
+    (env.GROQ_API_KEY
+      ? new GroqProvider(
+          env.GROQ_API_KEY,
+          { smart: env.AI_MODEL_DEFAULT, fast: env.AI_MODEL_FAST },
+          logger,
+        )
+      : undefined);
+  const ai = new AiService(prisma, conversations, messages, hub, limiter, llm, logger);
+  const autoReply = new AutoReplyService(
+    redis,
+    prisma,
+    presence,
+    messages,
+    ai,
+    limiter,
+    llm,
+    logger,
+  );
+  messages.assistant = async (message) => {
+    await Promise.all([ai.onMessage(message), autoReply.onMessage(message)]);
+  };
+  const bots = new BotsService(prisma, conversations, limiter, llm);
+  const stickers = new StickersService(prisma, storage, conversations, logger);
+  const content = overrides.content ?? new WebContentSource(env.GIPHY_API_KEY);
   const calls = new CallsService(redis, prisma, storage, conversations, messages, hub, env, logger);
   const groupCalls = new GroupCallsService(
     redis,
@@ -161,6 +201,9 @@ export async function createContainer(
     hub,
     env,
     logger,
+  );
+  const groups = new GroupsService(prisma, conversations, messages, hub, (userId, id) =>
+    groupCalls.evict(userId, id),
   );
   const media = new MediaService(prisma, storage, conversations, logger);
 
@@ -196,6 +239,11 @@ export async function createContainer(
     calls,
     groupCalls,
     automations,
+    ai,
+    groups,
+    bots,
+    stickers,
+    content,
     presence,
     mailer,
     processors: { email: { processor: emailProcessor(mailer, automations), concurrency: 2 } },

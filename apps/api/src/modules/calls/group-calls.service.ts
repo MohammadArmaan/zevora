@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { PrismaClient } from '@zevora/db';
 import type { CallKind, GroupCallDto, GroupCallJoin } from '@zevora/contracts';
 import type { Redis } from 'ioredis';
-import { AccessToken } from 'livekit-server-sdk';
+import { AccessToken, RoomServiceClient } from 'livekit-server-sdk';
 import type { Env } from '../../config/env.js';
 import type { Logger } from '../../infra/logger.js';
 import type { ObjectStorage } from '../../infra/storage.js';
@@ -13,7 +13,8 @@ import type { MessagesService } from '../chat/messages.service.js';
 import type { RealtimeHub } from '../realtime/hub.js';
 
 const STATE_TTL_SECONDS = 12 * 3600;
-const TOKEN_TTL = '6h';
+/** Only needed to connect (LiveKit renews it), so a removed member's soon goes stale. */
+const TOKEN_TTL = '10m';
 const LOCK_MS = 3_000;
 
 interface GroupCallState {
@@ -234,6 +235,20 @@ export class GroupCallsService {
     await this.remove(userId, conversationId, socketId).catch((error: unknown) =>
       this.logger.warn({ err: error, conversationId }, 'group call cleanup failed'),
     );
+  }
+
+  /** Someone left or was removed from the group: they leave its call too. */
+  async evict(userId: string, conversationId: string): Promise<void> {
+    const socketId = (await this.load(conversationId))?.participants[userId];
+    if (!socketId) return;
+    await this.remove(userId, conversationId, socketId);
+    if (!this.configured) return;
+    const host = this.env.LIVEKIT_URL!.replace(/^ws/, 'http');
+    await new RoomServiceClient(host, this.env.LIVEKIT_API_KEY, this.env.LIVEKIT_API_SECRET)
+      .removeParticipant(roomName(conversationId), userId)
+      .catch((error: unknown) =>
+        this.logger.warn({ err: error, conversationId }, 'could not remove from call room'),
+      );
   }
 
   private async remove(userId: string, conversationId: string, socketId: string) {

@@ -15,6 +15,8 @@ interface RequestOptions<T extends z.ZodType> {
   auth?: boolean;
   csrf?: boolean;
   signal?: AbortSignal;
+  /** Return the response body as a file instead of parsing JSON. */
+  blob?: boolean;
 }
 
 async function toApiError(res: Response): Promise<ApiError> {
@@ -34,7 +36,7 @@ export async function api<T extends z.ZodType = z.ZodUnknown>(
   path: string,
   options: RequestOptions<T> = {},
 ): Promise<z.infer<T>> {
-  const { method = 'GET', body, schema, auth = true, csrf = false, signal } = options;
+  const { method = 'GET', body, schema, auth = true, csrf = false, signal, blob } = options;
 
   const send = (token: string | null) => {
     const headers = new Headers();
@@ -68,6 +70,10 @@ export async function api<T extends z.ZodType = z.ZodUnknown>(
   }
 
   if (!res.ok) throw await toApiError(res);
+  if (blob) return (await res.blob()) as z.infer<T>;
   if (res.status === 204 || !schema) return undefined as z.infer<T>;
   return schema.parse(await res.json());
 }
+
+/** An authenticated download, e.g. a meme template we need to draw on. */
+export const apiBlob = (path: string) => api(path, { blob: true }) as Promise<Blob>;

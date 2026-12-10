@@ -18,14 +18,17 @@ All email goes through the `email` BullMQ queue (retries, durable) and the SMTP 
 
 Sent when someone has unread messages and is not connected to the app. It names chats and counts only, **never message text**.
 
-| Rule                         | Value                                                                                                                                                         |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| First unread message waits   | 60 s (people who open the app in time get no email)                                                                                                           |
-| Between emails               | at least 5 min, however many messages arrive; messages in the gap are batched into one email                                                                  |
-| Flood (150+ unseen messages) | the email goes out immediately (at most once per 10 min) and the next one waits 10 min                                                                        |
-| Skipped when                 | the person is online/away in the app, muted the chat, read everything by send time, or turned off "Email me about unread messages" (Settings → Notifications) |
+| Rule                         | Value                                                                                                                                          |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| First unread message waits   | 2 min (people who open the app in time get no email)                                                                                           |
+| Still unread                 | a second email 5 min later, a third 10 min after that, then reminders stop                                                                     |
+| New messages after that      | batched into one email, at most every 10 min                                                                                                   |
+| Reading the chat             | cancels the pending reminder and restarts at 2 min                                                                                             |
+| Flood (150+ unseen messages) | the email goes out immediately (at most once per 10 min) and the next one waits 10 min                                                         |
+| Skipped when                 | the person muted the chat, read everything by send time, or turned off "Email me about unread messages" (Settings → Notifications)             |
+| Postponed when               | the person is looking at the app as the email falls due (checked again 2 min later). A hidden, unfocused or idle (2 min) window does not count |
 
-Redis keys per recipient: `mailq:pending:<id>` (counts), `mailq:sched:<id>` (the scheduled job), `mailq:cool:<id>` (cooldown), `mailq:flood:<id>`, `mailq:ok:<id>` (cached eligibility, 10 min). Pending counts expire after an hour.
+Redis keys per recipient: `mailq:pending:<id>` (counts), `mailq:sched:<id>` (the scheduled job), `mailq:cool:<id>` (cooldown), `mailq:flood:<id>`, `mailq:step:<id>` (emails sent in this unread stretch), `mailq:ok:<id>` (cached eligibility, 10 min). Pending counts expire after an hour.
 
 ## Operating notes
 

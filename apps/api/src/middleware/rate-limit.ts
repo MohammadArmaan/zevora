@@ -26,6 +26,11 @@ export function rateLimit(
 }
 
 export const RULES = {
+  groupChange: { name: 'group-change', limit: 60, windowMs: 10 * 60_000 },
+  stickerUpload: { name: 'sticker-upload', limit: 60, windowMs: 3_600_000 },
+  funBrowse: { name: 'fun-browse', limit: 200, windowMs: 10 * 60_000 },
+  /** Model calls are the scarce resource on the free tier. */
+  aiRequest: { name: 'ai-request', limit: 20, windowMs: 10 * 60_000 },
   register: { name: 'register', limit: 5, windowMs: 3_600_000 },
   loginIp: { name: 'login-ip', limit: 20, windowMs: 900_000 },
   loginAccount: { name: 'login-acct', limit: 8, windowMs: 900_000 },

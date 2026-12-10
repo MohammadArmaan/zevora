@@ -17,7 +17,7 @@ import { errorMessage } from '@/lib/api/errors';
 import { wallpaperStyle } from '@/lib/wallpapers';
 import { useSetChatAppearance } from '../api';
 import { checkFile, uploadAttachment } from '../media';
-import { titleOf } from '../format';
+import { GroupInfo } from './group-info';
 import { UserAvatar } from './user-avatar';
 
 /** Changes how this chat looks for you only. Every choice saves immediately. */
@@ -160,7 +160,7 @@ export function ChatInfoDialog({
   const peer = conversation.peer;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="sr-only">{peer ? 'Contact info' : 'Group info'}</DialogTitle>
           <DialogDescription className="sr-only">Details about this chat</DialogDescription>
@@ -182,37 +182,7 @@ export function ChatInfoDialog({
             {peer.about ? <p className="mt-2 text-sm text-muted-foreground">{peer.about}</p> : null}
           </div>
         ) : (
-          <div className="grid gap-3">
-            <h3 className="font-display text-xl font-bold">{titleOf(conversation)}</h3>
-            {conversation.description ? (
-              <p className="text-sm text-muted-foreground">{conversation.description}</p>
-            ) : null}
-            <ul className="max-h-72 space-y-1 overflow-y-auto" aria-label="Members">
-              {conversation.members.map((m) => (
-                <li key={m.user.id} className="flex items-center gap-3 rounded-xl px-2 py-1.5">
-                  <UserAvatar
-                    name={m.user.displayName}
-                    seed={m.user.id}
-                    url={m.user.avatarUrl}
-                    size="sm"
-                  />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-semibold">
-                      {m.user.displayName}
-                    </span>
-                    <span className="block truncate text-xs text-muted-foreground">
-                      {m.user.motto ?? (m.user.username ? `@${m.user.username}` : '')}
-                    </span>
-                  </span>
-                  {m.role !== 'MEMBER' ? (
-                    <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
-                      {m.role === 'OWNER' ? 'Owner' : 'Admin'}
-                    </span>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          </div>
+          <GroupInfo conversation={conversation} />
         )}
       </DialogContent>
     </Dialog>

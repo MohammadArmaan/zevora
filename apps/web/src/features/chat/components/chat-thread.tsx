@@ -2,8 +2,20 @@
 
 import { useQueryClient } from '@tanstack/react-query';
 import type { MessageDto } from '@zevora/contracts';
-import { ArrowDown, ArrowLeft, Info, Loader2, Palette, Phone, Video } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowLeft,
+  Bot,
+  Info,
+  Loader2,
+  Palette,
+  Phone,
+  Sparkles,
+  Video,
+  X,
+} from 'lucide-react';
 import Link from 'next/link';
+import { toast } from 'sonner';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
@@ -13,6 +25,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Skeleton } from '@/components/ui/skeleton';
+import { errorMessage } from '@/lib/api/errors';
 import { resolveChatLook } from '@/lib/wallpapers';
 import { useMe } from '@/features/auth/api';
 import { toPeer, useCallStore } from '@/features/calls/store';
@@ -20,10 +33,14 @@ import { startCall } from '@/features/calls/manager';
 import { joinGroupCall, refreshGroupCall, startGroupCall } from '@/features/calls/group-manager';
 import { useGroupCallStore } from '@/features/calls/group-store';
 import { useChatStore } from '@/stores/chat-store';
+import { aiApi } from '../ai';
 import { discardPending, markRead, retryMessage } from '../actions';
+import { hasAttention } from '../attention';
 import { flattenMessages } from '../cache';
 import { useConversation, useMessages } from '../api';
 import { formatDayLabel, formatLastSeen, isSameDay, titleOf } from '../format';
+import { SummaryDialog } from './ai-tools';
+import { ChatBotsDialog } from './chat-bots';
 import { ChatAppearanceDialog, ChatInfoDialog } from './chat-dialogs';
 import { Composer } from './composer';
 import { ForwardDialog } from './forward-dialog';
@@ -32,6 +49,8 @@ import { TypingDots } from './typing-dots';
 import { UserAvatar } from './user-avatar';
 
 const NEAR_BOTTOM_PX = 120;
+/** Unread messages before we offer to summarise them. */
+const CATCH_UP_FROM = 10;
 
 /** What the other people in the chat have done with a message of yours. */
 function receiptFor(
@@ -81,6 +100,18 @@ export function ChatThread({ conversationId }: { conversationId: string }) {
   const setReplyTarget = useChatStore((s) => s.setReplyTarget);
   const setEditTarget = useChatStore((s) => s.setEditTarget);
 
+  // How far behind you were when you opened the chat (it is marked read moments later).
+  const [missed, setMissed] = useState<{ afterSeq: number; count: number } | null>();
+  const [botsOpen, setBotsOpen] = useState(false);
+  const [summary, setSummary] = useState<{ afterSeq?: number }>();
+  if (missed === undefined && conversation.data && me) {
+    const mine = conversation.data.members.find((m) => m.user.id === me.id);
+    const count = conversation.data.unreadCount;
+    setMissed(mine && count >= CATCH_UP_FROM ? { afterSeq: mine.lastReadSeq, count } : null);
+  }
+  const myRole = conversation.data?.members.find((m) => m.user.id === me?.id)?.role;
+  const canToggleAi = conversation.data?.type === 'DIRECT' || (!!myRole && myRole !== 'MEMBER');
+
   const items = useMemo(() => flattenMessages(messages.data), [messages.data]);
   const lastSeq = items.at(-1)?.seq ?? 0;
   const unread = conversation.data?.unreadCount ?? 0;
@@ -114,7 +145,7 @@ export function ChatThread({ conversationId }: { conversationId: string }) {
     lastSeqRef.current = lastSeq;
   });
   const markIfViewing = useCallback(() => {
-    if (unreadRef.current > 0 && lastSeqRef.current > 0 && !document.hidden && atBottom.current) {
+    if (unreadRef.current > 0 && lastSeqRef.current > 0 && hasAttention() && atBottom.current) {
       void markRead(queryClient, conversationId, lastSeqRef.current);
     }
   }, [queryClient, conversationId]);
@@ -287,6 +318,26 @@ export function ChatThread({ conversationId }: { conversationId: string }) {
                 <DropdownMenuItem onSelect={() => setDialog('look')}>
                   <Palette /> Chat appearance
                 </DropdownMenuItem>
+                {conversation.data.aiEnabled ? (
+                  <DropdownMenuItem onSelect={() => setSummary({})}>
+                    <Sparkles /> Summarise chat
+                  </DropdownMenuItem>
+                ) : null}
+                <DropdownMenuItem onSelect={() => setBotsOpen(true)}>
+                  <Bot /> Bots in this chat
+                </DropdownMenuItem>
+                {canToggleAi ? (
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      aiApi
+                        .setEnabled(conversationId, !conversation.data?.aiEnabled)
+                        .catch((error: unknown) => toast.error(errorMessage(error)));
+                    }}
+                  >
+                    <Sparkles />
+                    {conversation.data.aiEnabled ? 'Turn Zevora AI off' : 'Turn Zevora AI on'}
+                  </DropdownMenuItem>
+                ) : null}
               </DropdownMenuContent>
             </DropdownMenu>
             <ChatInfoDialog
@@ -316,6 +367,28 @@ export function ChatThread({ conversationId }: { conversationId: string }) {
             onClick={() => void joinGroupCall(conversationId)}
           >
             Join
+          </Button>
+        </div>
+      ) : null}
+
+      {missed && conversation.data?.aiEnabled ? (
+        <div className="flex items-center gap-3 border-b bg-primary/10 px-4 py-2 text-sm">
+          <span className="font-medium">You missed {missed.count} messages</span>
+          <Button
+            size="sm"
+            variant="brand"
+            className="ml-auto"
+            onClick={() => setSummary({ afterSeq: missed.afterSeq })}
+          >
+            <Sparkles /> Catch me up
+          </Button>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label="Dismiss"
+            onClick={() => setMissed(null)}
+          >
+            <X />
           </Button>
         </div>
       ) : null}
@@ -418,7 +491,28 @@ export function ChatThread({ conversationId }: { conversationId: string }) {
         ) : null}
       </div>
 
-      <Composer conversation={conversation.data} onSent={() => scrollToBottom(true)} />
+      {conversation.data?.type === 'GROUP' &&
+      conversation.data.groupSettings.onlyAdminsSend &&
+      myRole === 'MEMBER' ? (
+        <p className="glass mx-3 mb-3 rounded-3xl p-3 text-center text-sm text-muted-foreground md:mx-5 md:mb-5">
+          Only admins can send messages in this group.
+        </p>
+      ) : (
+        <Composer conversation={conversation.data} onSent={() => scrollToBottom(true)} />
+      )}
+      {conversation.data ? (
+        <ChatBotsDialog
+          conversation={conversation.data}
+          canManage={canToggleAi}
+          open={botsOpen}
+          onClose={() => setBotsOpen(false)}
+        />
+      ) : null}
+      <SummaryDialog
+        conversationId={conversationId}
+        request={summary}
+        onClose={() => setSummary(undefined)}
+      />
       <ForwardDialog message={forwarding} onClose={() => setForwarding(undefined)} />
     </section>
   );

@@ -1,5 +1,5 @@
 import type { ConversationDto, MeDto, MessageDto } from '@zevora/contracts';
-import { describeMessage, titleOf } from './format';
+import { describeMessage, senderName, titleOf } from './format';
 
 let audio: AudioContext | undefined;
 
@@ -59,11 +59,10 @@ export function notifyIncoming(
     typeof Notification !== 'undefined' &&
     Notification.permission === 'granted'
   ) {
-    const sender = conversation.members.find((m) => m.user.id === message.senderId)?.user;
     const notification = new Notification(
       conversation.type === 'DIRECT'
         ? titleOf(conversation)
-        : `${sender?.displayName ?? 'Someone'} · ${titleOf(conversation)}`,
+        : `${senderName(message, conversation)} · ${titleOf(conversation)}`,
       {
         body: prefs.notificationPreview
           ? describeMessage(message, conversation, me.id).replace(/^[^:]+: /, '')

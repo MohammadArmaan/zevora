@@ -11,6 +11,7 @@ import type { Env } from '../config/env.js';
 export interface ObjectStorage {
   readonly bucket: string;
   put(key: string, body: Buffer, contentType: string): Promise<void>;
+  get(key: string): Promise<Buffer>;
   delete(key: string): Promise<void>;
   /**
    * Short-lived signed download URL. With `downloadName` the browser is told to save the file
@@ -49,6 +50,11 @@ export class S3ObjectStorage implements ObjectStorage {
         CacheControl: 'private, max-age=31536000, immutable',
       }),
     );
+  }
+
+  async get(key: string): Promise<Buffer> {
+    const object = await this.client.send(new GetObjectCommand({ Bucket: this.bucket, Key: key }));
+    return Buffer.from(await object.Body!.transformToByteArray());
   }
 
   async delete(key: string): Promise<void> {

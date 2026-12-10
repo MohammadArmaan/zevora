@@ -6,8 +6,12 @@ import { pinoHttp } from 'pino-http';
 import type { Container } from './container.js';
 import { requireAuth } from './middleware/auth.js';
 import { errorHandler, notFoundHandler } from './middleware/errors.js';
+import { aiRouter } from './modules/ai/ai.routes.js';
 import { authRouter } from './modules/auth/auth.routes.js';
+import { botsRouter } from './modules/bots/bots.routes.js';
 import { chatRouter } from './modules/chat/chat.routes.js';
+import { groupsRouter } from './modules/chat/groups.routes.js';
+import { funRouter } from './modules/fun/fun.routes.js';
 import { healthRouter } from './modules/health/health.routes.js';
 import { usersRouter } from './modules/users/users.routes.js';
 
@@ -24,6 +28,11 @@ export type AppDependencies = Pick<Container, 'env' | 'logger' | 'health' | 'all
       | 'conversations'
       | 'messages'
       | 'media'
+      | 'ai'
+      | 'groups'
+      | 'bots'
+      | 'stickers'
+      | 'content'
     >
   >;
 
@@ -111,6 +120,15 @@ export function createApp(deps: AppDependencies): Express {
     v1.use(
       chatRouter({ conversations, messages, media, users, limiter, requireAuth: authenticate }),
     );
+    if (deps.ai) v1.use(aiRouter({ ai: deps.ai, requireAuth: authenticate }));
+    if (deps.groups) {
+      v1.use(groupsRouter({ groups: deps.groups, limiter, requireAuth: authenticate }));
+    }
+    if (deps.bots) v1.use(botsRouter({ bots: deps.bots, requireAuth: authenticate }));
+    const { stickers, content } = deps;
+    if (stickers && content) {
+      v1.use(funRouter({ stickers, content, limiter, requireAuth: authenticate }));
+    }
   }
   app.use('/api/v1', v1);
 

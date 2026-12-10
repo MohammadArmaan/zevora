@@ -25,6 +25,14 @@ export function upsertConversation(queryClient: QueryClient, conversation: Conve
   });
 }
 
+/** For a chat you are no longer part of: forget it and its history. */
+export function dropConversation(queryClient: QueryClient, conversationId: string) {
+  queryClient.setQueryData<ConversationDto[]>(keys.conversations, (current) =>
+    current?.filter((c) => c.id !== conversationId),
+  );
+  queryClient.removeQueries({ queryKey: keys.messages(conversationId) });
+}
+
 export function patchConversation(
   queryClient: QueryClient,
   conversationId: string,
