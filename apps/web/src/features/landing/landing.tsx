@@ -1,5 +1,6 @@
 'use client';
 
+import { LegalLinks } from '@/features/legal/legal-links';
 import { useGSAP } from '@gsap/react';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
@@ -657,6 +658,9 @@ export function Landing() {
                 Built by <span className="font-semibold text-foreground">Mohammad Armaan</span>
               </span>
             </p>
+          </div>
+          <div className="mx-auto mt-6 max-w-6xl">
+            <LegalLinks />
           </div>
         </footer>
       </div>

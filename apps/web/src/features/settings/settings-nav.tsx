@@ -9,6 +9,7 @@ const TABS = [
   { href: '/app/settings/appearance', label: 'Appearance' },
   { href: '/app/settings/chats', label: 'Chats' },
   { href: '/app/settings/bots', label: 'Bots' },
+  { href: '/app/settings/selling', label: 'Selling' },
   { href: '/app/settings/notifications', label: 'Notifications' },
   { href: '/app/settings/security', label: 'Security' },
   { href: '/app/settings/billing', label: 'Plan' },

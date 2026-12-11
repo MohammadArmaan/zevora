@@ -56,6 +56,8 @@ import { PushService } from './modules/push/push.service.js';
 import { RealtimeHub } from './modules/realtime/hub.js';
 import { UsersService } from './modules/users/users.service.js';
 import { SafetyService } from './modules/safety/safety.service.js';
+import { SecretBox } from './lib/secret-box.js';
+import { ShopService } from './modules/shop/shop.service.js';
 import { StoriesService } from './modules/stories/stories.service.js';
 
 export interface Container {
@@ -83,6 +85,7 @@ export interface Container {
   groups: GroupsService;
   bots: BotsService;
   billing: BillingService;
+  shop: ShopService;
   stickers: StickersService;
   stories: StoriesService;
   safety: SafetyService;
@@ -110,6 +113,8 @@ export interface ContainerOverrides {
   content?: ContentSource;
   pushSender?: PushSender;
   billingProvider?: BillingProvider;
+  /** Stands in for Razorpay when checking a seller's keys. */
+  sellerFetch?: typeof fetch;
 }
 
 function createBillingProvider(env: Env, logger: Logger): BillingProvider | undefined {
@@ -227,6 +232,14 @@ export async function createContainer(
     overrides.billingProvider ?? createBillingProvider(env, logger),
     logger,
   );
+  const shop = new ShopService(
+    prisma,
+    entitlements,
+    env.SELLER_SECRETS_KEY ? new SecretBox(env.SELLER_SECRETS_KEY) : undefined,
+    env.NODE_ENV === 'production',
+    logger,
+    overrides.sellerFetch,
+  );
   const ai = new AiService(prisma, conversations, messages, hub, aiGate, llm, logger);
   const autoReply = new AutoReplyService(
     redis,
@@ -327,6 +340,7 @@ export async function createContainer(
     automations,
     ai,
     billing,
+    shop,
     callNotes,
     groups,
     bots,

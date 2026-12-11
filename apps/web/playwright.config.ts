@@ -42,6 +42,7 @@ export const e2eEnv = {
   NEXT_DIST_DIR: '.next-e2e',
   // Never talk to the payment provider from tests.
   RAZORPAY_KEY_ID: '',
+  SELLER_SECRETS_KEY: 'e2e-only-seller-secrets-key-0123456789',
 };
 
 export default defineConfig({
