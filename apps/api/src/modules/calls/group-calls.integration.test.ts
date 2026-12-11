@@ -93,7 +93,7 @@ describe.skipIf(!integrationEnabled)('group calls', () => {
       // Someone already on the call can still reconnect.
       expect((await join(bobSocket)).ok).toBe(true);
     } finally {
-      await plans.update({ where: { key: 'free' }, data: { limits: limits as object } });
+      await plans.update({ where: { key: 'free' }, data: { limits: free.limits as object } });
     }
   });
 

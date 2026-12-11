@@ -23,7 +23,7 @@ describe.skipIf(!integrationEnabled)('billing and plan limits', () => {
 
   /** Stands in for Razorpay's API; nothing leaves the machine. */
   const fakeFetch = ((url: string, init: RequestInit) => {
-    calls.push(`${url.replace('https://api.razorpay.com/v1', '')} ${String(init.body)}`);
+    calls.push(`${url.replace('https://api.razorpay.com/v1', '')} ${init.body as string}`);
     return Promise.resolve(Response.json({ id: `rzp_${++ids}` }));
   }) as typeof fetch;
 
