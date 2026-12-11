@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { Prisma, type PrismaClient } from '@zevora/db';
 import {
+  ASSISTANT_ID,
+  ASSISTANT_NAME,
   groupSettingsSchema,
   wallpaperInputSchema,
   type ChatAppearanceDto,
@@ -19,6 +21,10 @@ import { messageInclude, toMessageDto, toUserSummary, userSummaryInclude } from 
 
 /** Shape of `conversations.settings`. */
 export interface ChatSettings {
+  /** The bot this private chat is with. */
+  botChat?: string;
+  /** This is a private chat with Zevora AI. */
+  aiChat?: boolean;
   aiEnabled?: boolean;
   onlyAdminsSend?: boolean;
   onlyAdminsEditInfo?: boolean;
@@ -149,6 +155,26 @@ export class ConversationsService {
         const peer = other ? (members.find((m) => m.user.id === other.id)?.user ?? null) : null;
         const last = lastByConversation.get(conversation.id);
         const settings = conversation.settings as ChatSettings;
+        const botId = settings.botChat;
+        const bot = botId ? conversation.bots.find((b) => b.botId === botId)?.bot : undefined;
+        const assistant = settings.aiChat
+          ? {
+              id: ASSISTANT_ID,
+              name: ASSISTANT_NAME,
+              handle: 'zevora',
+              emoji: '✨',
+              about: 'Your private chat with Zevora AI',
+            }
+          : null;
+        const botChat = botId
+          ? {
+              id: botId,
+              name: bot?.name ?? conversation.title ?? 'Bot',
+              handle: bot?.handle ?? '',
+              emoji: bot?.emoji ?? '🤖',
+              about: bot ? bot.about : 'This bot was deleted',
+            }
+          : assistant;
         const manages = conversation.type === 'DIRECT' || mine.role !== 'MEMBER';
         return {
           id: conversation.id,
@@ -156,6 +182,7 @@ export class ConversationsService {
           context: conversation.context,
           title: conversation.title,
           description: conversation.description,
+          botChat,
           peer,
           contact,
           members,
@@ -183,6 +210,42 @@ export class ConversationsService {
       }),
     );
     return dtos.filter((d): d is ConversationDto => d !== null);
+  }
+
+  /**
+   * A private chat between one person and something that is not a person (a bot, Zevora AI),
+   * made the first time they ask for it.
+   */
+  async openSolo(
+    userId: string,
+    chat: { key: string; title: string; settings: ChatSettings; botId?: string },
+  ): Promise<ConversationDto> {
+    const existing = () =>
+      this.prisma.conversation.findUnique({ where: { directKey: chat.key }, select: { id: true } });
+    let id = (await existing())?.id;
+    if (!id) {
+      try {
+        const created = await this.prisma.conversation.create({
+          data: {
+            type: 'DIRECT',
+            directKey: chat.key,
+            title: chat.title,
+            createdById: userId,
+            settings: chat.settings as Prisma.InputJsonObject,
+            members: { create: [{ userId }] },
+            ...(chat.botId ? { bots: { create: [{ botId: chat.botId }] } } : {}),
+          },
+          select: { id: true },
+        });
+        id = created.id;
+      } catch (error) {
+        // Opened twice at once: use the one that won.
+        if (!isUniqueViolation(error)) throw error;
+        id = (await existing())!.id;
+      }
+    }
+    this.hub.joinConversation([userId], id);
+    return this.get(userId, id);
   }
 
   private async appearanceDto(

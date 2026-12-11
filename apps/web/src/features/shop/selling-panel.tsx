@@ -20,6 +20,7 @@ import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import { botKeys, botsApi } from '@/features/chat/bots';
+import { PublishButton } from '@/features/chat/components/publish-button';
 import { errorMessage } from '@/lib/api/errors';
 import { shopApi, shopKey } from './api';
 
@@ -220,9 +221,15 @@ function Listings({ data }: { data: ShopDto }) {
                   : ''}
                 {item.venue ? ` · ${item.venue}` : ''}
               </p>
-              <p className="text-xs text-muted-foreground">
-                {botOf(item.botId)?.emoji} {botOf(item.botId)?.name}
-              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-xs text-muted-foreground">
+                  {botOf(item.botId)?.emoji} {botOf(item.botId)?.name}
+                  {botOf(item.botId)?.published === false
+                    ? ' · private, buyers cannot find it'
+                    : ''}
+                </p>
+                {botOf(item.botId) ? <PublishButton bot={botOf(item.botId)!} /> : null}
+              </div>
             </div>
             <Button
               variant="ghost"

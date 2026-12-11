@@ -75,7 +75,8 @@ export function ChatBotsDialog({
   open: boolean;
   onClose: () => void;
 }) {
-  const mine = useQuery({ queryKey: botKeys, queryFn: botsApi.list, enabled: open });
+  // Bots may have been made elsewhere since the app loaded, so ask again each time.
+  const mine = useQuery({ queryKey: botKeys, queryFn: botsApi.list, enabled: open, staleTime: 0 });
   const change = useMutation({
     mutationFn: ({ id, add }: { id: string; add: boolean }) =>
       add ? botsApi.addToChat(conversation.id, id) : botsApi.removeFromChat(conversation.id, id),

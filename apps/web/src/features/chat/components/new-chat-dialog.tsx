@@ -2,6 +2,7 @@
 
 import type { UserSummary } from '@zevora/contracts';
 import { Loader2, Search, UserPlus, X } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { toast } from 'sonner';
@@ -17,7 +18,9 @@ import { Input } from '@/components/ui/input';
 import { errorMessage } from '@/lib/api/errors';
 import { cn } from '@/lib/utils';
 import { useCreateGroup, useStartDirectChat } from '../api';
+import { keys } from '../cache';
 import { usePersonSearch } from '../use-person-search';
+import { BotResults, useBotSearch } from './bot-results';
 import { UserAvatar } from './user-avatar';
 
 type Mode = 'direct' | 'group';
@@ -37,6 +40,8 @@ export function NewChatDialog({
   const startDirect = useStartDirectChat();
   const createGroup = useCreateGroup();
 
+  const bots = useBotSearch(search.query, open && mode === 'direct');
+
   const close = () => {
     onOpenChange(false);
     setTitle('');
@@ -44,7 +49,9 @@ export function NewChatDialog({
     search.clear();
   };
 
+  const queryClient = useQueryClient();
   const openChat = (id: string) => {
+    void queryClient.invalidateQueries({ queryKey: keys.conversations });
     close();
     router.push(`/app/c/${id}`);
   };
@@ -74,7 +81,9 @@ export function NewChatDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>New chat</DialogTitle>
-          <DialogDescription>Find people by their exact username.</DialogDescription>
+          <DialogDescription>
+            Find people by their exact username, and bots by name.
+          </DialogDescription>
         </DialogHeader>
 
         <div role="tablist" className="glass grid grid-cols-2 gap-1 rounded-full p-1">
@@ -112,7 +121,7 @@ export function NewChatDialog({
             autoFocus
             value={search.query}
             onChange={(e) => search.setQuery(e.target.value)}
-            placeholder="@username"
+            placeholder={mode === 'direct' ? '@username or bot name' : '@username'}
             aria-label="Username"
             className="pl-10"
             autoCapitalize="none"
@@ -124,6 +133,7 @@ export function NewChatDialog({
         </div>
 
         <div className="min-h-14" aria-live="polite">
+          <BotResults bots={bots.items} onOpened={openChat} />
           {search.result ? (
             <div className="glass flex items-center gap-3 rounded-2xl p-3">
               <UserAvatar
@@ -150,7 +160,7 @@ export function NewChatDialog({
                 </Button>
               )}
             </div>
-          ) : search.state === 'notFound' ? (
+          ) : search.state === 'notFound' && bots.items.length === 0 && !bots.isFetching ? (
             <p className="px-1 text-sm text-muted-foreground">
               No one with that username. Check the spelling. Usernames must match exactly.
             </p>

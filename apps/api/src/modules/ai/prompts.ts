@@ -29,6 +29,19 @@ export const replyPrompt = (tone: AiTone) =>
       'summarise, give the real facts first. Do not invent things that were not said.',
   ].join('\n');
 
+/** One to one with Zevora AI: room to actually help. */
+export const privatePrompt = (tone: AiTone) =>
+  [
+    'You are Zevora AI, in a private one-to-one chat with the user marked "(me)".',
+    VOICE[tone],
+    LIMITS,
+    DATA_RULE,
+    'Answer their latest message helpfully, as long as it needs and no longer, in plain text ' +
+      'with no markdown headings or name prefix, in the language they use. Put any code inside ' +
+      '``` fences. You can only reply with text: never claim to have set a reminder, browsed ' +
+      'the web or done anything else.',
+  ].join('\n');
+
 export const summaryPrompt = (tone: AiTone) =>
   [
     'You catch someone up on a chat they missed. Be accurate: only what is in the messages.',

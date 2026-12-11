@@ -1,3 +1,5 @@
+import type { BotCard, ConversationDto } from '@zevora/contracts';
+import type { RealtimeHub } from '../realtime/hub.js';
 import type { AiGate } from '../billing/ai-gate.js';
 import {
   BOTS_PER_CHAT,
@@ -11,8 +13,9 @@ import { z } from 'zod';
 import { AppError } from '../../lib/app-error.js';
 import type { LlmProvider } from '../ai/llm.js';
 import { botDraftPrompt, botPrompt } from '../ai/prompts.js';
-import type { ConversationsService } from '../chat/conversations.service.js';
+import type { ChatSettings, ConversationsService } from '../chat/conversations.service.js';
 
+const card = { id: true, name: true, handle: true, emoji: true, about: true } as const;
 const select = {
   id: true,
   name: true,
@@ -20,6 +23,7 @@ const select = {
   emoji: true,
   about: true,
   instructions: true,
+  published: true,
 } as const;
 
 const draftSchema = z.object({
@@ -58,6 +62,7 @@ export class BotsService {
     private readonly conversations: ConversationsService,
     private readonly gate: AiGate,
     private readonly llm: LlmProvider | undefined,
+    private readonly hub: RealtimeHub,
   ) {}
 
   list(userId: string): Promise<BotDto[]> {
@@ -66,6 +71,56 @@ export class BotsService {
       select,
       orderBy: { createdAt: 'asc' },
     });
+  }
+
+  /** Published bots, and your own, found by part of a name or handle. Never instructions. */
+  async search(userId: string, query: string): Promise<BotCard[]> {
+    const q = query.trim().replace(/^@/, '').toLowerCase();
+    if (q.length < 3) return [];
+    const visible = this.visibleTo(userId);
+    const found = await this.prisma.bot.findMany({
+      where: {
+        AND: [
+          visible,
+          {
+            OR: [{ handle: { startsWith: q } }, { name: { contains: q, mode: 'insensitive' } }],
+          },
+        ],
+      },
+      select: card,
+      orderBy: { createdAt: 'asc' },
+      take: 20,
+    });
+    // The exact handle first, so a look-alike name cannot push it off the list.
+    const exact = await this.prisma.bot.findFirst({
+      where: { AND: [visible, { handle: q }] },
+      select: card,
+    });
+    return [...(exact ? [exact] : []), ...found.filter((b) => b.id !== exact?.id)].slice(0, 5);
+  }
+
+  /** Your private chat with a bot. */
+  async openChat(userId: string, botId: string): Promise<ConversationDto> {
+    const bot = await this.prisma.bot.findFirst({
+      where: { AND: [this.visibleTo(userId), { id: botId }] },
+      select: card,
+    });
+    if (!bot) throw new AppError('NOT_FOUND', 'Bot not found');
+    return this.conversations.openSolo(userId, {
+      key: `bot:${userId}:${botId}`,
+      title: bot.name,
+      settings: { botChat: botId },
+      botId,
+    });
+  }
+
+  async setPublished(userId: string, botId: string, published: boolean): Promise<BotDto> {
+    await this.own(userId, botId);
+    return this.prisma.bot.update({ where: { id: botId }, data: { published }, select });
+  }
+
+  private visibleTo(userId: string): Prisma.BotWhereInput {
+    return { OR: [{ published: true }, { ownerId: userId }] };
   }
 
   async create(userId: string, input: BotInput): Promise<BotDto> {
@@ -133,6 +188,7 @@ export class BotsService {
 
   async addToChat(userId: string, conversationId: string, botId: string): Promise<void> {
     await this.requireManager(userId, conversationId);
+    await this.requireSharedChat(conversationId);
     await this.own(userId, botId);
     const present = await this.prisma.conversationBot.findMany({ where: { conversationId } });
     if (present.some((p) => p.botId === botId)) return;
@@ -146,10 +202,23 @@ export class BotsService {
   /** The bot's owner, or whoever can manage the chat, may take it out. */
   async removeFromChat(userId: string, conversationId: string, botId: string): Promise<void> {
     await this.conversations.requireMember(userId, conversationId);
+    await this.requireSharedChat(conversationId);
     const bot = await this.prisma.bot.findUnique({ where: { id: botId } });
     if (bot?.ownerId !== userId) await this.requireManager(userId, conversationId);
     await this.prisma.conversationBot.deleteMany({ where: { conversationId, botId } });
     await this.refreshChats([conversationId]);
+  }
+
+  /** A private chat with a bot or Zevora AI is just the two of you; nothing is added or taken out. */
+  private async requireSharedChat(conversationId: string) {
+    const { settings } = await this.prisma.conversation.findUniqueOrThrow({
+      where: { id: conversationId },
+      select: { settings: true },
+    });
+    const { botChat, aiChat } = settings as ChatSettings;
+    if (botChat || aiChat) {
+      throw new AppError('VALIDATION_FAILED', 'Bots cannot be added to or removed from this chat');
+    }
   }
 
   /** Either person in a DM, or a group's admins. */

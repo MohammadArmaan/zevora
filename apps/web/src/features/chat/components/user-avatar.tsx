@@ -15,6 +15,7 @@ export function UserAvatar({
   name,
   seed,
   url,
+  emoji,
   presence,
   size = 'default',
   className,
@@ -22,6 +23,8 @@ export function UserAvatar({
   name: string;
   seed?: string;
   url?: string | null;
+  /** Shown instead of initials: how bots look. */
+  emoji?: string | undefined;
   presence?: PresenceState | undefined;
   size?: 'sm' | 'default' | 'lg';
   className?: string;
@@ -46,7 +49,7 @@ export function UserAvatar({
             avatarGradient(seed ?? name),
           )}
         >
-          {initials(name)}
+          {emoji ?? initials(name)}
         </AvatarFallback>
       </Avatar>
       {presence && presence !== 'offline' ? (
