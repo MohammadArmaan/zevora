@@ -22,14 +22,24 @@ export interface MailJobHandlers {
   feedback(userId: string): Promise<void>;
 }
 
+/**
+ * Queue namespace for this deployment. Some jobs are only turned into an email when they run,
+ * using the worker's own FRONTEND_URL, so a laptop sharing the live Redis must not take the
+ * live site's jobs (it would mail people `localhost` links), nor the other way round.
+ */
+export function queuePrefix(frontendUrl: string): string {
+  const host = new URL(frontendUrl).hostname;
+  return host === 'localhost' || host === '127.0.0.1' ? 'zv-local' : 'zv';
+}
+
 /** Production: durable BullMQ queue with retries, processed by the worker. */
 export class BullEmailQueue implements EmailQueue {
   private readonly queue: Queue<MailMessage | { userId: string }>;
 
-  constructor(connection: Redis) {
+  constructor(connection: Redis, prefix: string) {
     this.queue = new Queue('email', {
       connection,
-      prefix: 'zv',
+      prefix,
       defaultJobOptions: {
         attempts: 5,
         backoff: { type: 'exponential', delay: 10_000 },
