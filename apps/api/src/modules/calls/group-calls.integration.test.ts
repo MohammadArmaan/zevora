@@ -73,6 +73,30 @@ describe.skipIf(!integrationEnabled)('group calls', () => {
   const start = (kind: 'VOICE' | 'VIDEO' = 'VIDEO') =>
     emitAck<GroupCallJoin>(adaSocket, 'groupcall:start', { conversationId: group, kind });
 
+  it('turns people away once the call is as big as its plan allows', async () => {
+    const plans = ctx.container.prisma.plan;
+    const free = await plans.findUniqueOrThrow({ where: { key: 'free' } });
+    const limits = free.limits as Record<string, unknown>;
+    try {
+      await plans.update({
+        where: { key: 'free' },
+        data: { limits: { ...limits, groupCallSize: 2 } },
+      });
+      await start();
+      const join = (socket: ClientSocket) =>
+        emitAck<GroupCallJoin>(socket, 'groupcall:join', { conversationId: group });
+      expect((await join(bobSocket)).ok).toBe(true);
+      expect(await join(cleoSocket)).toMatchObject({
+        ok: false,
+        error: { code: 'PLAN_LIMIT_REACHED' },
+      });
+      // Someone already on the call can still reconnect.
+      expect((await join(bobSocket)).ok).toBe(true);
+    } finally {
+      await plans.update({ where: { key: 'free' }, data: { limits: limits as object } });
+    }
+  });
+
   it('rings everyone else and returns a room token for the starter', async () => {
     const bobRing = next(bobSocket, 'groupcall:incoming');
     const cleoRing = next(cleoSocket, 'groupcall:incoming');

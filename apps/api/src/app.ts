@@ -9,6 +9,7 @@ import { errorHandler, notFoundHandler } from './middleware/errors.js';
 import { aiRouter } from './modules/ai/ai.routes.js';
 import { callNotesRouter } from './modules/ai/call-notes.routes.js';
 import { authRouter } from './modules/auth/auth.routes.js';
+import { billingRouter, billingWebhook } from './modules/billing/billing.routes.js';
 import { botsRouter } from './modules/bots/bots.routes.js';
 import { chatRouter } from './modules/chat/chat.routes.js';
 import { groupsRouter } from './modules/chat/groups.routes.js';
@@ -40,6 +41,7 @@ export type AppDependencies = Pick<Container, 'env' | 'logger' | 'health' | 'all
       | 'stories'
       | 'safety'
       | 'push'
+      | 'billing'
       | 'content'
     >
   >;
@@ -93,6 +95,8 @@ export function createApp(deps: AppDependencies): Express {
       maxAge: 600,
     }),
   );
+  // Signed over the raw bytes, so it has to come before the JSON parser.
+  if (deps.billing) app.post('/api/v1/billing/webhook', ...billingWebhook(deps.billing));
   app.use(express.json({ limit: '256kb' }));
 
   app.use('/health', healthRouter(health));
@@ -140,6 +144,9 @@ export function createApp(deps: AppDependencies): Express {
       v1.use(storiesRouter({ stories: deps.stories, limiter, requireAuth: authenticate }));
     }
     if (deps.push) v1.use(pushRouter({ push: deps.push, requireAuth: authenticate }));
+    if (deps.billing) {
+      v1.use(billingRouter({ billing: deps.billing, limiter, requireAuth: authenticate }));
+    }
     if (deps.safety) {
       v1.use(safetyRouter({ safety: deps.safety, limiter, requireAuth: authenticate }));
     }

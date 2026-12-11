@@ -7,6 +7,7 @@ import type { Env } from '../../config/env.js';
 import type { Logger } from '../../infra/logger.js';
 import type { ObjectStorage } from '../../infra/storage.js';
 import { AppError } from '../../lib/app-error.js';
+import type { EntitlementsService } from '../billing/entitlements.service.js';
 import type { ConversationsService } from '../chat/conversations.service.js';
 import { toUserSummary, userSummaryInclude } from '../chat/mappers.js';
 import type { MessagesService } from '../chat/messages.service.js';
@@ -63,6 +64,7 @@ export class GroupCallsService {
     private readonly hub: RealtimeHub,
     private readonly env: Pick<Env, 'LIVEKIT_URL' | 'LIVEKIT_API_KEY' | 'LIVEKIT_API_SECRET'>,
     private readonly logger: Logger,
+    private readonly entitlements: EntitlementsService,
   ) {}
 
   get configured(): boolean {
@@ -148,6 +150,18 @@ export class GroupCallsService {
     await this.redis.set(busyKey(userId), `g:${state.conversationId}`, 'EX', STATE_TTL_SECONDS);
   }
 
+  /** The plan of whoever started the call decides how many can be on it. */
+  private async requireRoom(state: GroupCallState, userId: string) {
+    if (state.participants[userId]) return;
+    const { limits } = await this.entitlements.of(state.startedBy);
+    if (Object.keys(state.participants).length >= limits.groupCallSize) {
+      throw new AppError(
+        'PLAN_LIMIT_REACHED',
+        `This call is full: ${limits.groupCallSize} people is the most its plan allows`,
+      );
+    }
+  }
+
   private announce(state: GroupCallState | null, conversationId: string) {
     this.hub.toConversation(conversationId, 'groupcall:updated', {
       conversationId,
@@ -211,6 +225,7 @@ export class GroupCallsService {
     const state = await this.locked(conversationId, async () => {
       const current = await this.load(conversationId);
       if (!current) throw new AppError('NOT_FOUND', 'There is no call to join');
+      await this.requireRoom(current, userId);
       await this.seat(current, userId, socketId);
       await this.save(current);
       return current;

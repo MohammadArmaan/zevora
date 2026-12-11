@@ -13,6 +13,7 @@ import {
   FakeMailer,
   FakeStorage,
 } from './fakes.js';
+import type { BillingProvider } from '../modules/billing/provider.js';
 import type { PushSender } from '../modules/push/push-sender.js';
 
 export const integrationEnabled = Boolean(process.env.TEST_INTEGRATION);
@@ -52,6 +53,7 @@ export async function createTestContext(
     pushSender?: PushSender;
     stt?: SpeechToText;
     notesGraceMs?: number;
+    billingProvider?: BillingProvider;
   } = {},
 ): Promise<TestContext> {
   const { databaseUrl, redisUrl } = testUrls();
@@ -74,6 +76,7 @@ export async function createTestContext(
     ...(options.content ? { content: options.content } : {}),
     ...(options.pushSender ? { pushSender: options.pushSender } : {}),
     ...(options.stt ? { stt: options.stt } : {}),
+    ...(options.billingProvider ? { billingProvider: options.billingProvider } : {}),
     ...(options.notesGraceMs !== undefined ? { notesGraceMs: options.notesGraceMs } : {}),
   });
   const app = createApp(container);
@@ -93,7 +96,7 @@ export async function createTestContext(
       for (let attempt = 0; ; attempt++) {
         try {
           await container.prisma.$executeRawUnsafe(
-            'TRUNCATE users, user_profiles, oauth_accounts, devices, auth_sessions, verification_tokens, audit_logs, media_assets, link_previews CASCADE',
+            'TRUNCATE users, user_profiles, oauth_accounts, devices, auth_sessions, verification_tokens, audit_logs, media_assets, link_previews, billing_webhook_events, provider_plans CASCADE',
           );
           break;
         } catch (error) {

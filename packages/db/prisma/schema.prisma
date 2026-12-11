@@ -124,6 +124,8 @@ model User {
   reportsMade          UserReport[]         @relation("Reporter")
   reportsReceived      UserReport[]         @relation("Reported")
   pushSubscriptions    PushSubscription[]
+  subscriptions        Subscription[]
+  payments             Payment[]
 
   @@map("users")
 }
@@ -627,4 +629,104 @@ model PushSubscription {
 
   @@index([userId])
   @@map("push_subscriptions")
+}
+
+// ── Billing (docs/BILLING.md) ───────────────────────────────────────────────
+
+enum BillingInterval {
+  MONTHLY
+  YEARLY
+}
+
+enum SubscriptionStatus {
+  CREATED
+  AUTHENTICATED
+  ACTIVE
+  PENDING
+  HALTED
+  PAUSED
+  CANCELLED
+  COMPLETED
+  EXPIRED
+}
+
+/// Prices and limits. Seeded by the migration; edit the row to change them.
+model Plan {
+  key          String  @id
+  name         String
+  tagline      String
+  monthlyPaise Int     @map("monthly_paise")
+  yearlyPaise  Int     @map("yearly_paise")
+  /// Validated by `planLimitsSchema`.
+  limits       Json
+  /// Higher is a bigger plan: upgrades may only go up.
+  rank         Int
+
+  subscriptions Subscription[]
+
+  @@map("plans")
+}
+
+/// The payment provider's own plan objects, created the first time each price is used.
+model ProviderPlan {
+  id             String          @id @default(uuid(7)) @db.Uuid
+  planKey        String          @map("plan_key")
+  interval       BillingInterval
+  amountPaise    Int             @map("amount_paise")
+  /// Test and live keys have separate plans.
+  providerKeyId  String          @map("provider_key_id")
+  providerPlanId String          @map("provider_plan_id")
+
+  @@unique([planKey, interval, amountPaise, providerKeyId])
+  @@map("provider_plans")
+}
+
+model Subscription {
+  id                     String             @id @default(uuid(7)) @db.Uuid
+  userId                 String             @map("user_id") @db.Uuid
+  planKey                String             @map("plan_key")
+  interval               BillingInterval
+  status                 SubscriptionStatus @default(CREATED)
+  providerSubscriptionId String             @unique @map("provider_subscription_id")
+  currentPeriodEnd       DateTime?          @map("current_period_end") @db.Timestamptz(3)
+  graceUntil             DateTime?          @map("grace_until") @db.Timestamptz(3)
+  cancelAtPeriodEnd      Boolean            @default(false) @map("cancel_at_period_end")
+  /// Time of the newest provider event applied; older ones are ignored.
+  lastEventAt            DateTime?          @map("last_event_at") @db.Timestamptz(3)
+  createdAt              DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt              DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan     Plan      @relation(fields: [planKey], references: [key])
+  payments Payment[]
+
+  @@index([userId])
+  @@map("subscriptions")
+}
+
+model Payment {
+  id                String   @id @default(uuid(7)) @db.Uuid
+  userId            String   @map("user_id") @db.Uuid
+  subscriptionId    String   @map("subscription_id") @db.Uuid
+  providerPaymentId String   @unique @map("provider_payment_id")
+  amountPaise       Int      @map("amount_paise")
+  currency          String
+  method            String?
+  status            String
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subscription Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("payments")
+}
+
+/// One row per delivered webhook, so a redelivery has no second effect.
+model BillingWebhookEvent {
+  providerEventId String   @id @map("provider_event_id")
+  type            String
+  receivedAt      DateTime @default(now()) @map("received_at") @db.Timestamptz(3)
+
+  @@map("billing_webhook_events")
 }

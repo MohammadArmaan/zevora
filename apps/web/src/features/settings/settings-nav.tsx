@@ -11,6 +11,7 @@ const TABS = [
   { href: '/app/settings/bots', label: 'Bots' },
   { href: '/app/settings/notifications', label: 'Notifications' },
   { href: '/app/settings/security', label: 'Security' },
+  { href: '/app/settings/billing', label: 'Plan' },
 ];
 
 export function SettingsNav() {

@@ -40,6 +40,8 @@ export const e2eEnv = {
   LIVEKIT_API_KEY: 'devkey',
   LIVEKIT_API_SECRET: 'devsecret-devsecret-devsecret-0123',
   NEXT_DIST_DIR: '.next-e2e',
+  // Never talk to the payment provider from tests.
+  RAZORPAY_KEY_ID: '',
 };
 
 export default defineConfig({

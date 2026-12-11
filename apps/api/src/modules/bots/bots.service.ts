@@ -1,3 +1,4 @@
+import type { AiGate } from '../billing/ai-gate.js';
 import {
   BOTS_PER_CHAT,
   BOTS_PER_USER,
@@ -7,9 +8,7 @@ import {
 } from '@zevora/contracts';
 import { Prisma, type PrismaClient } from '@zevora/db';
 import { z } from 'zod';
-import type { RateLimiter } from '../../infra/rate-limit.js';
 import { AppError } from '../../lib/app-error.js';
-import { RULES } from '../../middleware/rate-limit.js';
 import type { LlmProvider } from '../ai/llm.js';
 import { botDraftPrompt, botPrompt } from '../ai/prompts.js';
 import type { ConversationsService } from '../chat/conversations.service.js';
@@ -57,7 +56,7 @@ export class BotsService {
   constructor(
     private readonly prisma: PrismaClient,
     private readonly conversations: ConversationsService,
-    private readonly limiter: RateLimiter,
+    private readonly gate: AiGate,
     private readonly llm: LlmProvider | undefined,
   ) {}
 
@@ -173,9 +172,7 @@ export class BotsService {
 
   private async requireModel(userId: string): Promise<LlmProvider> {
     if (!this.llm) throw new AppError('AI_UNAVAILABLE', 'Zevora AI is not set up on this server');
-    if (!(await this.limiter.consume(RULES.aiRequest, userId)).allowed) {
-      throw new AppError('RATE_LIMITED', 'Give Zevora AI a few minutes before asking again');
-    }
+    await this.gate.require(userId, 'Give Zevora AI a few minutes before asking again');
     return this.llm;
   }
 

@@ -93,6 +93,13 @@ services:
         sync: false
       - key: LIVEKIT_API_SECRET
         sync: false
+      # Billing (docs/BILLING.md). Use rzp_test_ keys until you are ready to charge.
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false
       # Push notifications. `web-push generate-vapid-keys`; the subject is mailto:you@…
       - key: VAPID_PUBLIC_KEY
         sync: false

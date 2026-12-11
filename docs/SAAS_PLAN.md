@@ -1,6 +1,6 @@
 # Zevora — SaaS layer plan
 
-> Status: draft for review, 2026-12-11. Nothing here is built. It replaces the plan tiers (`pro`, `pro_ai`) in `SUBSCRIPTION_MODEL.md`; the Razorpay flow, webhook handling and entitlement design there still apply.
+> Status: draft for review, 2026-12-11. Phase 1 (billing and limits) is built, see [BILLING.md](BILLING.md); the rest is not. It replaces the plan tiers (`pro`, `pro_ai`) in `SUBSCRIPTION_MODEL.md`; the Razorpay flow, webhook handling and entitlement design there still apply.
 
 ## 1. Plans
 

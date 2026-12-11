@@ -1,9 +1,8 @@
+import type { AiGate } from '../billing/ai-gate.js';
 import { preferencesSchema, type MessageDto } from '@zevora/contracts';
 import type { PrismaClient } from '@zevora/db';
 import type { Redis } from 'ioredis';
 import type { Logger } from '../../infra/logger.js';
-import type { RateLimiter } from '../../infra/rate-limit.js';
-import { RULES } from '../../middleware/rate-limit.js';
 import type { ChatSettings } from '../chat/conversations.service.js';
 import type { MessagesService } from '../chat/messages.service.js';
 import type { PresenceService } from '../presence/presence.service.js';
@@ -28,7 +27,7 @@ export class AutoReplyService {
     private readonly presence: PresenceService,
     private readonly messages: MessagesService,
     private readonly ai: AiService,
-    private readonly limiter: RateLimiter,
+    private readonly gate: AiGate,
     private readonly llm: LlmProvider | undefined,
     private readonly logger: Logger,
   ) {}
@@ -83,7 +82,7 @@ export class AutoReplyService {
           'NX',
         );
         if (!claimed) continue;
-        if (!(await this.limiter.consume(RULES.aiRequest, member.userId)).allowed) continue;
+        if ((await this.gate.take(member.userId)) !== 'ok') continue;
 
         const name = member.user.profile?.displayName ?? 'this person';
         const context = await this.ai.transcript(conversationId, member.userId, {
