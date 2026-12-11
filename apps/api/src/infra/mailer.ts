@@ -1,6 +1,7 @@
 import nodemailer, { type Transporter } from 'nodemailer';
 import type { Env } from '../config/env.js';
 import type { Logger } from './logger.js';
+import { EMAIL_LOGO_CID, EMAIL_LOGO_PNG } from '../modules/mail/logo.js';
 
 export interface MailMessage {
   to: string;
@@ -37,7 +38,17 @@ export class SmtpMailer implements Mailer {
   }
 
   async send(message: MailMessage): Promise<void> {
-    await this.transport.sendMail({ from: this.from, ...message });
+    const attachments = message.html.includes(`cid:${EMAIL_LOGO_CID}`)
+      ? [
+          {
+            filename: 'zevora.png',
+            content: EMAIL_LOGO_PNG,
+            encoding: 'base64',
+            cid: EMAIL_LOGO_CID,
+          },
+        ]
+      : [];
+    await this.transport.sendMail({ from: this.from, ...message, attachments });
   }
 }
 

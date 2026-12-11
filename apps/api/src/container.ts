@@ -28,7 +28,12 @@ import {
 } from './modules/ai/llm.js';
 import { CallNotesService } from './modules/ai/call-notes.service.js';
 import { EmailAutomations } from './modules/mail/automations.service.js';
-import { BullEmailQueue, emailProcessor, type EmailQueue } from './modules/mail/email-queue.js';
+import {
+  BullEmailQueue,
+  emailProcessor,
+  queuePrefix,
+  type EmailQueue,
+} from './modules/mail/email-queue.js';
 import { HttpImageFetcher, type ImageFetcher } from './modules/users/remote-image.js';
 import { ConversationsService } from './modules/chat/conversations.service.js';
 import {
@@ -120,7 +125,7 @@ export async function createContainer(
   let emailQueue = overrides.emailQueue;
   if (!emailQueue) {
     const queueRedis = createRedis(env.REDIS_URL, 'queue', logger);
-    const bull = new BullEmailQueue(queueRedis);
+    const bull = new BullEmailQueue(queueRedis, queuePrefix(env.FRONTEND_URL));
     emailQueue = bull;
     closers.push(
       () => bull.close(),

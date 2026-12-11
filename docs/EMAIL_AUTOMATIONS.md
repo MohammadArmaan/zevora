@@ -34,3 +34,7 @@ Redis keys per recipient: `mailq:pending:<id>` (counts), `mailq:sched:<id>` (the
 
 - Gmail SMTP (App Password) caps around 500 emails/day on free accounts; use a transactional provider (Resend, Postmark, SES) before real traffic. Only `SMTP_*` and `MAIL_FROM` change.
 - The feedback email asks people to reply, so `MAIL_FROM` should be an inbox someone reads in production.
+
+## Local and live never share a queue
+
+Digest and feedback jobs become emails only when they run, with links built from the worker's own `FRONTEND_URL`. A `localhost` frontend therefore uses its own queue namespace (`zv-local`), so a laptop pointed at the live Redis cannot send live users `localhost` links. The database and other Redis keys are still shared if your `.env` points at the live ones; use local Postgres and Redis (`pnpm infra:up`) for development.

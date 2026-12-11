@@ -29,6 +29,7 @@ export function startWorkers(options: {
   connection: Redis;
   logger: Logger;
   registry: ProcessorRegistry;
+  prefix: string;
 }): RunningWorkers {
   const { registry } = options;
   const log = options.logger.child({ component: 'workers' });
@@ -39,7 +40,7 @@ export function startWorkers(options: {
     if (!entry) continue;
     const worker = new Worker(name, entry.processor, {
       connection: options.connection,
-      prefix: 'zv',
+      prefix: options.prefix,
       concurrency: entry.concurrency ?? 4,
       // Upstash bills per command: idle workers should not poll aggressively.
       drainDelay: 30,

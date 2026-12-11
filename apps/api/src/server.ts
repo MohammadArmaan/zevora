@@ -5,6 +5,7 @@ import { startKeepAlive } from './infra/keep-alive.js';
 import { createRedis } from './infra/redis.js';
 import { createShutdown } from './infra/shutdown.js';
 import { startWorkers } from './jobs/workers.js';
+import { queuePrefix } from './modules/mail/email-queue.js';
 import { attachGateway } from './sockets/gateway.js';
 
 const container = await createContainer();
@@ -33,7 +34,12 @@ const queueConnection = env.RUN_WORKER_IN_PROCESS
   ? createRedis(env.REDIS_URL, 'queue', logger)
   : undefined;
 const workers = queueConnection
-  ? startWorkers({ connection: queueConnection, logger, registry: container.processors })
+  ? startWorkers({
+      connection: queueConnection,
+      logger,
+      registry: container.processors,
+      prefix: queuePrefix(env.FRONTEND_URL),
+    })
   : undefined;
 
 shutdown.register('mark-not-ready', () => health.markShuttingDown());
