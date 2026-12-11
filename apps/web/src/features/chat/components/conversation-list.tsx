@@ -19,7 +19,7 @@ import { aiApi } from '../ai';
 import { useConversations } from '../api';
 import { keys } from '../cache';
 import { formatListTime, previewOf, titleOf } from '../format';
-import { BotResults, useBotSearch } from './bot-results';
+import { BotResults, isAssistantChat, matchesAssistant, useBotSearch } from './bot-results';
 import { ConnectionPill } from './connection-pill';
 import { NewChatDialog } from './new-chat-dialog';
 import { TypingDots } from './typing-dots';
@@ -130,7 +130,10 @@ export function ConversationList() {
     const q = query.trim().toLowerCase();
     if (!data || !q) return data ?? [];
     return data.filter(
-      (c) => titleOf(c).toLowerCase().includes(q) || c.peer?.username?.includes(q),
+      (c) =>
+        titleOf(c).toLowerCase().includes(q) ||
+        c.peer?.username?.includes(q) ||
+        (isAssistantChat(c.botChat) && matchesAssistant(q)),
     );
   }, [data, query]);
 
