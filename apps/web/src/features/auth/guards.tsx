@@ -2,20 +2,12 @@
 
 import { usePathname, useRouter } from 'next/navigation';
 import { Suspense, useEffect, type ReactNode } from 'react';
+import { BrandLoader } from '@/components/brand/loader';
 import { useAuthStore } from '@/stores/auth-store';
 import { useMe } from './api';
 
 function FullPageSpinner() {
-  return (
-    <div
-      className="flex min-h-screen items-center justify-center"
-      aria-busy="true"
-      aria-live="polite"
-    >
-      <div className="size-6 animate-spin rounded-full border-2 border-muted-foreground/30 border-t-foreground" />
-      <span className="sr-only">Loading…</span>
-    </div>
-  );
+  return <BrandLoader slowHint className="min-h-screen" />;
 }
 
 /**
