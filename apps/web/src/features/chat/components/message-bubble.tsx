@@ -1,5 +1,6 @@
 'use client';
 
+import { StoryQuote } from './story-quote';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   ASSISTANT_NAME,
@@ -10,6 +11,7 @@ import {
   type ConversationDto,
   type Location,
   type MessageDto,
+  storyReferenceSchema,
 } from '@zevora/contracts';
 import {
   AlertCircle,
@@ -232,6 +234,7 @@ export function MessageBubble({
   const showName = !mine && (assistant || (conversation.type !== 'DIRECT' && startsRun));
   const deleted = message.deletedForEveryone;
   const bare = message.type === 'STICKER' && !deleted;
+  const story = storyReferenceSchema.safeParse(message.metadata.story);
 
   return (
     <div
@@ -283,6 +286,7 @@ export function MessageBubble({
               <Forward className="size-3" /> Forwarded
             </span>
           ) : null}
+          {!deleted && story.success ? <StoryQuote story={story.data} mine={mine} /> : null}
           {!deleted ? (
             <QuotedReply
               message={message}
@@ -296,6 +300,8 @@ export function MessageBubble({
             <span className="inline-flex items-center gap-1.5 italic opacity-80">
               <Ban className="size-3.5" /> This message was deleted
             </span>
+          ) : story.success && story.data.reaction ? (
+            <span className="text-4xl leading-tight">{message.body}</span>
           ) : (
             <MessageContent message={message} conversation={conversation} mine={mine} meId={meId} />
           )}

@@ -13,6 +13,7 @@ import {
   type RespondInput,
   RSVP_VALUES,
   type SendMessageInput,
+  type StoryReference,
 } from '@zevora/contracts';
 import type { Logger } from '../../infra/logger.js';
 import type { ObjectStorage } from '../../infra/storage.js';
@@ -71,7 +72,12 @@ export class MessagesService {
    * The one implementation of "send a message" (REST and sockets both call it).
    * The sender comes from the verified session, never from the payload.
    */
-  async send(userId: string, input: SendMessageInput): Promise<SendResult> {
+  async send(
+    userId: string,
+    input: SendMessageInput,
+    /** Set by other services, never from a request: what the message is answering. */
+    story?: StoryReference,
+  ): Promise<SendResult> {
     await this.conversations.requireMember(userId, input.conversationId);
 
     const existing = await this.findDuplicate(userId, input);
@@ -80,6 +86,7 @@ export class MessagesService {
     const mentions = await this.validMentions(input.conversationId, input.mentions);
     try {
       const metadata: Prisma.InputJsonObject = {
+        ...(story ? { story } : {}),
         ...(mentions.length ? { mentions } : {}),
         ...(input.location ? { location: input.location } : {}),
         ...(input.poll
@@ -110,7 +117,7 @@ export class MessagesService {
       await this.publish(stored.conversationType, dto, userId);
       if (input.type === 'TEXT') {
         this.scheduleLinkPreview(dto.id, dto.body);
-        void this.assistant?.(dto);
+        if (!story?.reaction) void this.assistant?.(dto);
       }
       return { message: dto, duplicate: false };
     } catch (error) {
@@ -835,6 +842,7 @@ function stripForwardMetadata(metadata: unknown): Prisma.InputJsonObject {
     requestedBy: _requestedBy,
     bot: _bot,
     auto: _auto,
+    story: _story,
     ...rest
   } = (metadata ?? {}) as Record<string, unknown>;
   return rest as Prisma.InputJsonObject;

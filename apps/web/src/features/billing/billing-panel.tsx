@@ -88,6 +88,10 @@ export function BillingPanel() {
   if (!data) return <Skeleton className="h-96 rounded-3xl" />;
 
   const waiting = awaiting && data.currentPlan !== awaiting.plan;
+  // Prices can be changed in the database; only claim the discount while it is real.
+  const discounted = data.plans.every(
+    (p) => p.yearlyPaise === Math.round(p.monthlyPaise * 12 * 0.9),
+  );
   const currentIndex = data.plans.findIndex((p) => p.key === data.currentPlan);
 
   return (
@@ -127,7 +131,7 @@ export function BillingPanel() {
                   : 'text-muted-foreground hover:text-foreground',
               )}
             >
-              {value === 'monthly' ? 'Monthly' : 'Yearly · 10% off'}
+              {value === 'monthly' ? 'Monthly' : discounted ? 'Yearly · 10% off' : 'Yearly'}
             </button>
           ))}
         </div>

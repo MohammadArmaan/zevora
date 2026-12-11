@@ -31,6 +31,7 @@ import { funApi } from '@/features/chat/fun';
 import { errorMessage } from '@/lib/api/errors';
 import { cn } from '@/lib/utils';
 import { storiesApi, storiesKey, trackUrl } from './api';
+import { isEdited, NO_EDIT, PhotoEditor, renderPhoto, type PhotoEdit } from './photo-editor';
 
 const chip = (on: boolean) =>
   cn(
@@ -58,6 +59,7 @@ export function StoryComposer({ onClose }: { onClose: () => void }) {
   const queryClient = useQueryClient();
   const [textOnly, setTextOnly] = useState(false);
   const [picked, setPicked] = useState<Picked>();
+  const [edit, setEdit] = useState<PhotoEdit>(NO_EDIT);
   const [caption, setCaption] = useState('');
   const [filter, setFilter] = useState<StoryFilter>('none');
   const [background, setBackground] = useState<StoryBackground>('blue');
@@ -86,6 +88,7 @@ export function StoryComposer({ onClose }: { onClose: () => void }) {
       return void toast.error('Videos can be up to 60 seconds');
     }
     setTextOnly(false);
+    setEdit(NO_EDIT);
     setPicked({ file, url, video, durationMs });
   };
 
@@ -104,13 +107,15 @@ export function StoryComposer({ onClose }: { onClose: () => void }) {
   };
 
   const share = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       const form = new FormData();
       form.append('caption', caption);
       form.append('background', background);
       if (!textOnly && picked) {
         form.append('filter', filter);
-        form.append('media', picked.file, picked.file.name);
+        // An untouched picture is sent as it is.
+        const file = isEdited(edit) ? await renderPhoto(picked.url, edit) : picked.file;
+        form.append('media', file, file.name);
         if (picked.durationMs) form.append('durationMs', String(Math.round(picked.durationMs)));
       }
       if (song) form.append('audio', song, song.name);
@@ -164,12 +169,20 @@ export function StoryComposer({ onClose }: { onClose: () => void }) {
                 className="size-full object-contain"
                 style={{ filter: STORY_FILTERS[filter] }}
               />
-            ) : (
+            ) : picked.file.type === 'image/gif' ? (
+              // Editing would freeze the animation.
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={picked.url}
                 alt="Your story preview"
                 className="size-full object-contain"
+                style={{ filter: STORY_FILTERS[filter] }}
+              />
+            ) : (
+              <PhotoEditor
+                url={picked.url}
+                edit={edit}
+                onChange={setEdit}
                 style={{ filter: STORY_FILTERS[filter] }}
               />
             )

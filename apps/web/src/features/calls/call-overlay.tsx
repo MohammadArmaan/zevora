@@ -188,7 +188,8 @@ function CallWindow() {
             muted
             data-testid="local-video"
             className={cn(
-              'absolute right-4 bottom-4 aspect-video w-32 rounded-xl border border-white/20 bg-black object-cover shadow-lg sm:w-48',
+              // Tall like a phone on small screens, wide on larger ones.
+              'absolute right-4 bottom-4 aspect-[9/16] w-24 rounded-xl border border-white/20 bg-black object-cover shadow-lg sm:aspect-video sm:w-48',
               !s.screenOn && '-scale-x-100',
             )}
           />

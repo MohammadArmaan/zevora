@@ -40,6 +40,31 @@ export const STORY_BACKGROUNDS = {
 export const storyBackgroundSchema = z.enum(['blue', 'violet', 'sunset', 'forest', 'night']);
 export type StoryBackground = z.infer<typeof storyBackgroundSchema>;
 
+/** One-tap answers to a story. */
+export const STORY_REACTIONS = ['❤️', '😂', '😮', '😢', '👏', '🔥'] as const;
+
+/** A reply or reaction to a story; it arrives as a message in the direct chat. */
+export const storyReplyInputSchema = z
+  .object({
+    text: z.string().trim().min(1).max(STORY_CAPTION_MAX),
+    reaction: z.boolean().default(false),
+    clientMessageId: idSchema,
+  })
+  .refine((v) => !v.reaction || (STORY_REACTIONS as readonly string[]).includes(v.text), {
+    message: 'That is not one of the reactions',
+    path: ['text'],
+  });
+export type StoryReplyInput = z.infer<typeof storyReplyInputSchema>;
+
+/** What such a message remembers about the story, which is gone after a day. */
+export const storyReferenceSchema = z.object({
+  id: idSchema,
+  authorId: idSchema,
+  preview: z.string(),
+  reaction: z.boolean(),
+});
+export type StoryReference = z.infer<typeof storyReferenceSchema>;
+
 /** Form fields sent beside the files. */
 export const createStoryInputSchema = z.object({
   caption: z.string().trim().max(STORY_CAPTION_MAX).default(''),
