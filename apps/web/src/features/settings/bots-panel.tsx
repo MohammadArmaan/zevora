@@ -2,17 +2,23 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { botInputSchema, type BotDto, type BotInput } from '@zevora/contracts';
-import { Loader2, Sparkles } from 'lucide-react';
+import { Loader2, MoreVertical, Sparkles } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { keys } from '@/features/chat/cache';
 import { botKeys, botsApi } from '@/features/chat/bots';
-import { PublishButton } from '@/features/chat/components/publish-button';
+import { usePublishToggle } from '@/features/chat/components/publish-button';
 import { errorMessage } from '@/lib/api/errors';
 import { AutoReplyPanel } from './auto-reply-panel';
 
@@ -106,6 +112,7 @@ function BotRow({ bot, onEdit }: { bot: BotDto; onEdit: () => void }) {
   const router = useRouter();
   const [trying, setTrying] = useState(false);
   const [message, setMessage] = useState('');
+  const publish = usePublishToggle(bot);
   const test = useMutation({
     mutationFn: (text: string) => botsApi.test(bot.id, text),
     onError: failed,
@@ -121,44 +128,50 @@ function BotRow({ bot, onEdit }: { bot: BotDto; onEdit: () => void }) {
             {bot.about ? `· ${bot.about}` : ''}
           </p>
         </div>
-        <div className="ml-auto flex flex-wrap justify-end gap-1">
-          <PublishButton bot={bot} />
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => {
-              botsApi
-                .openChat(bot.id)
-                .then(async (chat) => {
-                  await queryClient.invalidateQueries({ queryKey: keys.conversations });
-                  router.push(`/app/c/${chat.id}`);
-                })
-                .catch(failed);
-            }}
-          >
-            Chat
-          </Button>
-          <Button size="sm" variant="ghost" onClick={() => setTrying((v) => !v)}>
-            Try
-          </Button>
-          <Button size="sm" variant="ghost" onClick={onEdit}>
-            Edit
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            className="text-destructive"
-            onClick={() => {
-              if (!window.confirm(`Delete ${bot.name}? It leaves every chat.`)) return;
-              botsApi
-                .remove(bot.id)
-                .then(() => queryClient.invalidateQueries({ queryKey: botKeys }))
-                .catch(failed);
-            }}
-          >
-            Delete
-          </Button>
-        </div>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              className="ml-auto shrink-0 rounded-full"
+              aria-label={`Actions for ${bot.name}`}
+            >
+              <MoreVertical />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="min-w-40">
+            <DropdownMenuItem disabled={publish.isPending} onSelect={publish.toggle}>
+              {publish.label}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={() => {
+                botsApi
+                  .openChat(bot.id)
+                  .then(async (chat) => {
+                    await queryClient.invalidateQueries({ queryKey: keys.conversations });
+                    router.push(`/app/c/${chat.id}`);
+                  })
+                  .catch(failed);
+              }}
+            >
+              Chat
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setTrying((v) => !v)}>Try</DropdownMenuItem>
+            <DropdownMenuItem onSelect={onEdit}>Edit</DropdownMenuItem>
+            <DropdownMenuItem
+              variant="destructive"
+              onSelect={() => {
+                if (!window.confirm(`Delete ${bot.name}? It leaves every chat.`)) return;
+                botsApi
+                  .remove(bot.id)
+                  .then(() => queryClient.invalidateQueries({ queryKey: botKeys }))
+                  .catch(failed);
+              }}
+            >
+              Delete
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
       {trying ? (
         <form

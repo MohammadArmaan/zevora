@@ -8,7 +8,7 @@ import { errorMessage } from '@/lib/api/errors';
 import { botKeys, botsApi } from '../bots';
 
 /** Makes a bot findable by everyone, or takes it private again. */
-export function PublishButton({ bot }: { bot: BotDto }) {
+export function usePublishToggle(bot: BotDto) {
   const queryClient = useQueryClient();
   const publish = useMutation({
     mutationFn: () => botsApi.setPublished(bot.id, !bot.published),
@@ -23,23 +23,30 @@ export function PublishButton({ bot }: { bot: BotDto }) {
     onError: (error) => toast.error(errorMessage(error)),
   });
 
+  const toggle = () => {
+    if (
+      !bot.published &&
+      !window.confirm(
+        `Publish ${bot.name}? Anyone can find and message it. Its instructions stay private.`,
+      )
+    )
+      return;
+    publish.mutate();
+  };
+
+  return { label: bot.published ? 'Unpublish' : 'Publish', toggle, isPending: publish.isPending };
+}
+
+export function PublishButton({ bot }: { bot: BotDto }) {
+  const { label, toggle, isPending } = usePublishToggle(bot);
   return (
     <Button
       size="sm"
       variant={bot.published ? 'ghost' : 'brand'}
-      disabled={publish.isPending}
-      onClick={() => {
-        if (
-          !bot.published &&
-          !window.confirm(
-            `Publish ${bot.name}? Anyone can find and message it. Its instructions stay private.`,
-          )
-        )
-          return;
-        publish.mutate();
-      }}
+      disabled={isPending}
+      onClick={toggle}
     >
-      {bot.published ? 'Unpublish' : 'Publish'}
+      {label}
     </Button>
   );
 }
