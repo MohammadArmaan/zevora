@@ -5,6 +5,7 @@ import { PenSquare, Search } from 'lucide-react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useMemo, useState } from 'react';
+import { useHydrated } from '@/lib/use-hydrated';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -100,6 +101,7 @@ export function ConversationList() {
   const { data, isPending, isError, refetch } = useConversations();
   const [query, setQuery] = useState('');
   const [dialogOpen, setDialogOpen] = useState(false);
+  const hydrated = useHydrated();
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -143,7 +145,7 @@ export function ConversationList() {
         aria-label="Conversations"
         className="scroll-slim flex-1 space-y-1 overflow-y-auto px-2 pb-4"
       >
-        {isPending ? (
+        {!hydrated || isPending ? (
           Array.from({ length: 6 }, (_, i) => (
             <div key={i} className="flex items-center gap-3 px-3 py-2.5">
               <Skeleton className="size-11 rounded-full" />
