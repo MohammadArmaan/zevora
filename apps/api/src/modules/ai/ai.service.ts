@@ -1,3 +1,4 @@
+import type { AiGate } from '../billing/ai-gate.js';
 import {
   ASSISTANT_ID,
   ASSISTANT_MENTION,
@@ -10,8 +11,6 @@ import {
 import type { Bot, PrismaClient } from '@zevora/db';
 import { z } from 'zod';
 import type { Logger } from '../../infra/logger.js';
-import type { RateLimiter } from '../../infra/rate-limit.js';
-import { RULES } from '../../middleware/rate-limit.js';
 import { AppError } from '../../lib/app-error.js';
 import type { ChatSettings, ConversationsService } from '../chat/conversations.service.js';
 import type { MessagesService } from '../chat/messages.service.js';
@@ -50,7 +49,7 @@ export class AiService {
     private readonly conversations: ConversationsService,
     private readonly messages: MessagesService,
     private readonly hub: RealtimeHub,
-    private readonly limiter: RateLimiter,
+    private readonly gate: AiGate,
     private readonly llm: LlmProvider | undefined,
     private readonly logger: Logger,
   ) {}
@@ -66,7 +65,7 @@ export class AiService {
       const settings = await this.settings(conversationId);
       if (settings.aiEnabled === false) return;
       for (const responder of await this.responders(message, body, settings)) {
-        if (!(await this.limiter.consume(RULES.aiRequest, senderId)).allowed) return;
+        if ((await this.gate.take(senderId)) !== 'ok') return;
         const notes = settings.botSettings?.[responder?.id ?? 'zevora']?.notes;
         await this.reply(message, senderId, body, responder, notes);
       }
@@ -241,9 +240,7 @@ export class AiService {
     if (!(await this.enabled(conversationId))) {
       throw new AppError('AI_NOT_PERMITTED', 'Zevora AI is turned off in this chat');
     }
-    if (!(await this.limiter.consume(RULES.aiRequest, userId)).allowed) {
-      throw new AppError('RATE_LIMITED', 'Give Zevora AI a few minutes before asking again');
-    }
+    await this.gate.require(userId, 'Give Zevora AI a few minutes before asking again');
     const floor =
       member.joinedAtSeq > member.clearedAtSeq ? member.joinedAtSeq : member.clearedAtSeq;
     return { llm: this.llm, floor };

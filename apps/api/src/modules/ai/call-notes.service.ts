@@ -1,3 +1,4 @@
+import type { AiGate } from '../billing/ai-gate.js';
 import { randomUUID } from 'node:crypto';
 import { ASSISTANT_NAME, type CallNotesDto, type CallNotesState } from '@zevora/contracts';
 import type { PrismaClient } from '@zevora/db';
@@ -64,6 +65,7 @@ export class CallNotesService {
     private readonly messages: MessagesService,
     private readonly hub: RealtimeHub,
     private readonly limiter: RateLimiter,
+    private readonly gate: AiGate,
     private readonly llm: LlmProvider | undefined,
     private readonly stt: SpeechToText | undefined,
     private readonly calls: CallPresence[],
@@ -165,9 +167,7 @@ export class CallNotesService {
   async soFar(userId: string, conversationId: string): Promise<{ summary: string }> {
     await this.requireOnCall(userId, conversationId);
     const state = await this.require(conversationId);
-    if (!(await this.limiter.consume(RULES.aiRequest, userId)).allowed) {
-      throw new AppError('RATE_LIMITED', 'Give the note taker a few minutes');
-    }
+    await this.gate.require(userId, 'Give the note taker a few minutes');
     return { summary: (await this.summarise(state)) ?? 'Nothing has been picked up yet.' };
   }
 

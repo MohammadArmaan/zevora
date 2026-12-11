@@ -77,6 +77,11 @@ const envSchema = z.object({
   LIVEKIT_API_KEY: optional(z.string().min(1)),
   LIVEKIT_API_SECRET: optional(z.string().min(1)),
 
+  // ── Billing (Razorpay; unset = plans are shown but cannot be bought) ──────
+  RAZORPAY_KEY_ID: optional(z.string().min(1)),
+  RAZORPAY_KEY_SECRET: optional(z.string().min(1)),
+  RAZORPAY_WEBHOOK_SECRET: optional(z.string().min(1)),
+
   // ── AI (Groq free tier; unset = AI features off) ──────────────────────────
   GROQ_API_KEY: optional(z.string().min(1)),
   AI_MODEL_DEFAULT: z.preprocess(blankAsUndefined, z.string().default('openai/gpt-oss-120b')),

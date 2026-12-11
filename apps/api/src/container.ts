@@ -26,6 +26,11 @@ import {
   type LlmProvider,
   type SpeechToText,
 } from './modules/ai/llm.js';
+import { AiGate } from './modules/billing/ai-gate.js';
+import { BillingService } from './modules/billing/billing.service.js';
+import { EntitlementsService } from './modules/billing/entitlements.service.js';
+import type { BillingProvider } from './modules/billing/provider.js';
+import { RazorpayProvider } from './modules/billing/razorpay.js';
 import { CallNotesService } from './modules/ai/call-notes.service.js';
 import { EmailAutomations } from './modules/mail/automations.service.js';
 import {
@@ -77,6 +82,7 @@ export interface Container {
   callNotes: CallNotesService;
   groups: GroupsService;
   bots: BotsService;
+  billing: BillingService;
   stickers: StickersService;
   stories: StoriesService;
   safety: SafetyService;
@@ -103,6 +109,22 @@ export interface ContainerOverrides {
   notesGraceMs?: number;
   content?: ContentSource;
   pushSender?: PushSender;
+  billingProvider?: BillingProvider;
+}
+
+function createBillingProvider(env: Env, logger: Logger): BillingProvider | undefined {
+  const { RAZORPAY_KEY_ID: keyId, RAZORPAY_KEY_SECRET: keySecret } = env;
+  const webhookSecret = env.RAZORPAY_WEBHOOK_SECRET;
+  if (!keyId || !keySecret || !webhookSecret) {
+    logger.warn('Razorpay not configured: paid plans cannot be bought');
+    return undefined;
+  }
+  // A developer's machine must never take real money.
+  if (keyId.startsWith('rzp_live_') && env.NODE_ENV !== 'production') {
+    logger.warn('Live Razorpay key outside production: payments disabled. Use an rzp_test_ key.');
+    return undefined;
+  }
+  return new RazorpayProvider({ keyId, keySecret, webhookSecret }, logger);
 }
 
 /**
@@ -197,21 +219,29 @@ export async function createContainer(
           logger,
         )
       : undefined);
-  const ai = new AiService(prisma, conversations, messages, hub, limiter, llm, logger);
+  const entitlements = new EntitlementsService(prisma, redis);
+  const aiGate = new AiGate(limiter, entitlements);
+  const billing = new BillingService(
+    prisma,
+    entitlements,
+    overrides.billingProvider ?? createBillingProvider(env, logger),
+    logger,
+  );
+  const ai = new AiService(prisma, conversations, messages, hub, aiGate, llm, logger);
   const autoReply = new AutoReplyService(
     redis,
     prisma,
     presence,
     messages,
     ai,
-    limiter,
+    aiGate,
     llm,
     logger,
   );
   messages.assistant = async (message) => {
     await Promise.all([ai.onMessage(message), autoReply.onMessage(message)]);
   };
-  const bots = new BotsService(prisma, conversations, limiter, llm);
+  const bots = new BotsService(prisma, conversations, aiGate, llm);
   const stickers = new StickersService(prisma, storage, conversations, logger);
   const content = overrides.content ?? new WebContentSource(env.GIPHY_API_KEY);
   const calls = new CallsService(redis, prisma, storage, conversations, messages, hub, env, logger);
@@ -224,6 +254,7 @@ export async function createContainer(
     hub,
     env,
     logger,
+    entitlements,
   );
   const stt =
     overrides.stt ??
@@ -235,6 +266,7 @@ export async function createContainer(
     messages,
     hub,
     limiter,
+    aiGate,
     llm,
     stt,
     [calls, groupCalls],
@@ -294,6 +326,7 @@ export async function createContainer(
     groupCalls,
     automations,
     ai,
+    billing,
     callNotes,
     groups,
     bots,

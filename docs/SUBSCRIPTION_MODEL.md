@@ -1,5 +1,7 @@
 # Zevora — Subscription Model
 
+> As built, with the differences from this design: [BILLING.md](BILLING.md).
+
 > Status: Stage 0 draft for review. All prices and limits below are **placeholders**. They live in the `SubscriptionPlan` / `PlanEntitlement` tables and are edited without code changes.
 
 ## 1. Plans
