@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { StoryGroup } from '@zevora/contracts';
 import sharp from 'sharp';
 import request from 'supertest';
@@ -98,5 +99,30 @@ describe.skipIf(!integrationEnabled)('stories', () => {
       data: { expiresAt: new Date(Date.now() - 1000) },
     });
     expect(await feed(bob)).toEqual([]);
+  });
+
+  it('puts replies and reactions in the direct chat', async () => {
+    const { body } = await post(ada).field('caption', 'sunset').expect(201);
+    const reply = (user: ChatUser, text: string, reaction = false) =>
+      request(ctx.app)
+        .post(`/api/v1/stories/${body.id}/reply`)
+        .set(user.auth)
+        .send({ text, reaction, clientMessageId: randomUUID() });
+
+    await reply(bob, '🔥', true).expect(204);
+    await reply(bob, 'where is this?').expect(204);
+    await reply(bob, 'not an emoji', true).expect(400);
+    await reply(cat, 'hello').expect(404);
+    await reply(ada, 'to myself').expect(404);
+
+    const messages = await request(ctx.app)
+      .get(`/api/v1/conversations/${convo.id}/messages`)
+      .set(ada.auth)
+      .expect(200);
+    const mine = { id: body.id, authorId: ada.id, preview: 'sunset' };
+    expect(messages.body.items.slice(-2)).toMatchObject([
+      { body: '🔥', senderId: bob.id, metadata: { story: { ...mine, reaction: true } } },
+      { body: 'where is this?', metadata: { story: { ...mine, reaction: false } } },
+    ]);
   });
 });

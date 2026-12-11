@@ -1,4 +1,9 @@
-import { STORY_MEDIA_MAX_BYTES, createStoryInputSchema, idSchema } from '@zevora/contracts';
+import {
+  STORY_MEDIA_MAX_BYTES,
+  createStoryInputSchema,
+  idSchema,
+  storyReplyInputSchema,
+} from '@zevora/contracts';
 import { Router, type RequestHandler } from 'express';
 import multer from 'multer';
 import type { RateLimiter } from '../../infra/rate-limit.js';
@@ -57,6 +62,17 @@ export function storiesRouter({
     await stories.view(authOf(req).userId, id(req.params.id));
     res.status(204).end();
   });
+
+  router.post(
+    '/stories/:id/reply',
+    requireAuth,
+    rateLimit(limiter, RULES.messageSend, (req) => authOf(req).userId),
+    async (req, res) => {
+      const input = parse(storyReplyInputSchema, req.body);
+      await stories.reply(authOf(req).userId, id(req.params.id), input);
+      res.status(204).end();
+    },
+  );
 
   router.get('/stories/:id/viewers', requireAuth, async (req, res) => {
     res.json({ items: await stories.viewers(authOf(req).userId, id(req.params.id)) });

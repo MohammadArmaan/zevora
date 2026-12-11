@@ -8,6 +8,7 @@ import {
   storyFilterSchema,
   storyTrackIdSchema,
   type CreateStoryInput,
+  type StoryReplyInput,
   type StoryDto,
   type StoryGroup,
 } from '@zevora/contracts';
@@ -16,6 +17,7 @@ import type { Logger } from '../../infra/logger.js';
 import type { ObjectStorage } from '../../infra/storage.js';
 import { AppError } from '../../lib/app-error.js';
 import { toUserSummary, userSummaryInclude } from '../chat/mappers.js';
+import type { MessagesService } from '../chat/messages.service.js';
 import { aliasesOf, blockedWith } from '../safety/blocks.js';
 import { ATTACHMENT_URL_TTL_SECONDS, type MediaService } from '../media/media.service.js';
 import type { UploadedFile } from '../media/media.service.js';
@@ -31,6 +33,7 @@ export class StoriesService {
     private readonly prisma: PrismaClient,
     private readonly storage: ObjectStorage | undefined,
     private readonly media: MediaService,
+    private readonly messages: MessagesService,
     private readonly logger: Logger,
   ) {}
 
@@ -184,6 +187,42 @@ export class StoriesService {
       data: [{ storyId, viewerId: userId }],
       skipDuplicates: true,
     });
+  }
+
+  /** Sends a reply or reaction into the direct chat, for anyone who can see the story. */
+  async reply(userId: string, storyId: string, input: StoryReplyInput): Promise<void> {
+    const story = await this.prisma.story.findFirst({
+      where: { id: storyId, expiresAt: { gt: new Date() }, authorId: { not: userId } },
+      select: { authorId: true, caption: true },
+    });
+    if (!story || !(await this.authorsFor(userId)).includes(story.authorId)) {
+      throw new AppError('NOT_FOUND', 'Story not found');
+    }
+    // Seeing someone's story already means there is a direct chat with them.
+    const chat = await this.prisma.conversation.findFirstOrThrow({
+      where: {
+        type: 'DIRECT',
+        AND: [userId, story.authorId].map((id) => ({
+          members: { some: { userId: id, leftAt: null } },
+        })),
+      },
+      select: { id: true },
+    });
+    await this.messages.send(
+      userId,
+      {
+        conversationId: chat.id,
+        type: 'TEXT',
+        body: input.text,
+        clientMessageId: input.clientMessageId,
+      },
+      {
+        id: storyId,
+        authorId: story.authorId,
+        preview: story.caption.slice(0, 80),
+        reaction: input.reaction,
+      },
+    );
   }
 
   async viewers(userId: string, storyId: string) {

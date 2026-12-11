@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   STORY_BACKGROUNDS,
   STORY_FILTERS,
+  STORY_REACTIONS,
   STORY_TRACKS,
   type StoryDto,
   type StoryGroup,
@@ -22,8 +23,6 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { sendMessage } from '@/features/chat/actions';
-import { useStartDirectChat } from '@/features/chat/api';
 import { UserAvatar } from '@/features/chat/components/user-avatar';
 import { formatTime } from '@/features/chat/format';
 import { errorMessage } from '@/lib/api/errors';
@@ -156,18 +155,17 @@ function Slide({
     if (progress >= 1) next.current();
   }, [progress]);
 
-  const chat = useStartDirectChat();
+  const answer = useMutation({
+    mutationFn: (input: { text: string; reaction: boolean }) =>
+      storiesApi.reply(story.id, { ...input, clientMessageId: crypto.randomUUID() }),
+    onSuccess: (_, input) =>
+      toast.success(input.reaction ? `Sent ${input.text}` : 'Reply sent to your chat'),
+    onError: (error) => toast.error(errorMessage(error)),
+  });
   const send = () => {
     const text = reply.trim();
     if (!text) return;
-    chat.mutate(group.author.id, {
-      onSuccess: (conversation) => {
-        const about = story.caption ? `: “${story.caption.slice(0, 60)}”` : '';
-        void sendMessage(queryClient, conversation.id, `↩️ Replied to your story${about}\n${text}`);
-        toast.success('Reply sent');
-      },
-      onError: (error) => toast.error(errorMessage(error)),
-    });
+    answer.mutate({ text, reaction: false });
     setReply('');
     setTyping(false);
     (document.activeElement as HTMLElement | null)?.blur();
@@ -334,37 +332,53 @@ function Slide({
             </button>
           </>
         ) : (
-          <form
-            className="flex gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              send();
-            }}
-          >
-            <input
-              aria-label="Reply to story"
-              placeholder="Reply…"
-              value={reply}
-              maxLength={500}
-              onChange={(e) => setReply(e.target.value)}
-              onFocus={() => setTyping(true)}
-              onBlur={() => setTyping(false)}
-              className="min-w-0 flex-1 rounded-full border border-white/30 bg-black/40 px-4 py-2 text-base outline-none placeholder:text-white/60 focus:border-white"
-            />
-            <button
-              type="submit"
-              aria-label="Send reply"
-              disabled={!reply.trim()}
-              // Keeps the box focused until the click lands.
-              onMouseDown={(e) => e.preventDefault()}
-              className={cn(
-                'rounded-full bg-white p-2.5 text-black',
-                !reply.trim() && 'opacity-50',
-              )}
+          <>
+            <div className="flex justify-between gap-1 px-1" role="group" aria-label="React">
+              {STORY_REACTIONS.map((emoji) => (
+                <button
+                  key={emoji}
+                  type="button"
+                  aria-label={`React ${emoji}`}
+                  disabled={answer.isPending}
+                  onClick={() => answer.mutate({ text: emoji, reaction: true })}
+                  className="grid size-11 place-items-center rounded-full bg-white/10 text-2xl transition-transform hover:bg-white/20 active:scale-125"
+                >
+                  {emoji}
+                </button>
+              ))}
+            </div>
+            <form
+              className="flex gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                send();
+              }}
             >
-              <Send className="size-4" />
-            </button>
-          </form>
+              <input
+                aria-label="Reply to story"
+                placeholder="Reply…"
+                value={reply}
+                maxLength={500}
+                onChange={(e) => setReply(e.target.value)}
+                onFocus={() => setTyping(true)}
+                onBlur={() => setTyping(false)}
+                className="min-w-0 flex-1 rounded-full border border-white/30 bg-black/40 px-4 py-2 text-base outline-none placeholder:text-white/60 focus:border-white"
+              />
+              <button
+                type="submit"
+                aria-label="Send reply"
+                disabled={!reply.trim()}
+                // Keeps the box focused until the click lands.
+                onMouseDown={(e) => e.preventDefault()}
+                className={cn(
+                  'rounded-full bg-white p-2.5 text-black',
+                  !reply.trim() && 'opacity-50',
+                )}
+              >
+                <Send className="size-4" />
+              </button>
+            </form>
+          </>
         )}
       </div>
     </div>

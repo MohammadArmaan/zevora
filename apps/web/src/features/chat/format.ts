@@ -92,6 +92,10 @@ export function previewText(
   const caption = message.body?.trim();
   const meta = message.metadata;
   const first = message.attachments?.[0];
+  if (meta?.story) {
+    const story = meta.story as { reaction?: boolean };
+    return story.reaction ? `Reacted ${caption} to a story` : `↩️ Story: ${caption}`;
+  }
   switch (message.type) {
     case 'IMAGE':
       return `📷 ${caption || 'Photo'}`;

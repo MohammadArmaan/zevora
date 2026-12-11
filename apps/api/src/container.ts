@@ -280,7 +280,7 @@ export async function createContainer(
   );
   const media = new MediaService(prisma, storage, conversations, logger);
 
-  const stories = new StoriesService(prisma, storage, media, logger);
+  const stories = new StoriesService(prisma, storage, media, messages, logger);
   const safety = new SafetyService(prisma, storage, conversations, logger);
 
   const push = new PushService(
