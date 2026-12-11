@@ -82,6 +82,9 @@ const envSchema = z.object({
   RAZORPAY_KEY_SECRET: optional(z.string().min(1)),
   RAZORPAY_WEBHOOK_SECRET: optional(z.string().min(1)),
 
+  /** Encrypts sellers' Razorpay secrets. Changing it disconnects every seller. */
+  SELLER_SECRETS_KEY: optional(z.string().min(32)),
+
   // ── AI (Groq free tier; unset = AI features off) ──────────────────────────
   GROQ_API_KEY: optional(z.string().min(1)),
   AI_MODEL_DEFAULT: z.preprocess(blankAsUndefined, z.string().default('openai/gpt-oss-120b')),

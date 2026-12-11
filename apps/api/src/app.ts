@@ -17,6 +17,7 @@ import { funRouter } from './modules/fun/fun.routes.js';
 import { healthRouter } from './modules/health/health.routes.js';
 import { pushRouter } from './modules/push/push.routes.js';
 import { safetyRouter } from './modules/safety/safety.routes.js';
+import { shopRouter } from './modules/shop/shop.routes.js';
 import { storiesRouter } from './modules/stories/stories.routes.js';
 import { usersRouter } from './modules/users/users.routes.js';
 
@@ -42,6 +43,7 @@ export type AppDependencies = Pick<Container, 'env' | 'logger' | 'health' | 'all
       | 'safety'
       | 'push'
       | 'billing'
+      | 'shop'
       | 'content'
     >
   >;
@@ -146,6 +148,9 @@ export function createApp(deps: AppDependencies): Express {
     if (deps.push) v1.use(pushRouter({ push: deps.push, requireAuth: authenticate }));
     if (deps.billing) {
       v1.use(billingRouter({ billing: deps.billing, limiter, requireAuth: authenticate }));
+    }
+    if (deps.shop) {
+      v1.use(shopRouter({ shop: deps.shop, limiter, requireAuth: authenticate }));
     }
     if (deps.safety) {
       v1.use(safetyRouter({ safety: deps.safety, limiter, requireAuth: authenticate }));

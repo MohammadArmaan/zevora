@@ -54,6 +54,7 @@ export async function createTestContext(
     stt?: SpeechToText;
     notesGraceMs?: number;
     billingProvider?: BillingProvider;
+    sellerFetch?: typeof fetch;
   } = {},
 ): Promise<TestContext> {
   const { databaseUrl, redisUrl } = testUrls();
@@ -75,6 +76,7 @@ export async function createTestContext(
     ...(options.llm ? { llm: options.llm } : {}),
     ...(options.content ? { content: options.content } : {}),
     ...(options.pushSender ? { pushSender: options.pushSender } : {}),
+    ...(options.sellerFetch ? { sellerFetch: options.sellerFetch } : {}),
     ...(options.stt ? { stt: options.stt } : {}),
     ...(options.billingProvider ? { billingProvider: options.billingProvider } : {}),
     ...(options.notesGraceMs !== undefined ? { notesGraceMs: options.notesGraceMs } : {}),

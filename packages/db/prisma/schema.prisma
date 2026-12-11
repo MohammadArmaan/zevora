@@ -126,6 +126,7 @@ model User {
   pushSubscriptions    PushSubscription[]
   subscriptions        Subscription[]
   payments             Payment[]
+  sellerAccount        SellerAccount?
 
   @@map("users")
 }
@@ -488,7 +489,8 @@ model Bot {
   updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   owner User              @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  chats ConversationBot[]
+  chats    ConversationBot[]
+  listings Listing[]
 
   @@index([ownerId])
   @@map("bots")
@@ -729,4 +731,40 @@ model BillingWebhookEvent {
   receivedAt      DateTime @default(now()) @map("received_at") @db.Timestamptz(3)
 
   @@map("billing_webhook_events")
+}
+
+// ── Selling through bots (docs/BUSINESS_BOTS.md) ────────────────────────────
+
+/// A seller's own Razorpay account: their customers pay them directly.
+model SellerAccount {
+  userId       String   @id @map("user_id") @db.Uuid
+  keyId        String   @map("key_id")
+  /// AES-GCM with `SELLER_SECRETS_KEY`; never returned by the API.
+  keySecretEnc String   @map("key_secret_enc")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("seller_accounts")
+}
+
+/// Something a bot sells: a show, an event, a slot or an item.
+model Listing {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  botId      String    @map("bot_id") @db.Uuid
+  title      String    @db.VarChar(80)
+  details    String    @default("") @db.VarChar(500)
+  venue      String    @default("") @db.VarChar(120)
+  startsAt   DateTime? @map("starts_at") @db.Timestamptz(3)
+  pricePaise Int       @map("price_paise")
+  quantity   Int
+  active     Boolean   @default(true)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  bot Bot @relation(fields: [botId], references: [id], onDelete: Cascade)
+
+  @@index([botId])
+  @@map("listings")
 }

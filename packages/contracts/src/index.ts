@@ -16,3 +16,4 @@ export * from './push';
 export * from './safety';
 export * from './stories';
 export * from './billing';
+export * from './shop';
