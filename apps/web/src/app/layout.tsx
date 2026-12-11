@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { Bricolage_Grotesque, Geist, Geist_Mono } from 'next/font/google';
 import { LOOK_BOOT_SCRIPT } from '@/components/look-applier';
+import { SITE } from '@/lib/site';
 import { Providers } from './providers';
 import './globals.css';
 
@@ -13,10 +14,20 @@ const display = Bricolage_Grotesque({
 });
 
 export const metadata: Metadata = {
-  title: { default: 'Zevora', template: '%s · Zevora' },
-  description:
-    'Zevora brings chats, calls, meetings and an AI assistant together — personal and professional communication in one place.',
-  applicationName: 'Zevora',
+  metadataBase: new URL(SITE.url),
+  title: { default: SITE.title, template: `%s · ${SITE.name}` },
+  description: SITE.description,
+  applicationName: SITE.name,
+  keywords: ['messaging app', 'team chat', 'video calls', 'screen sharing', 'group chat', 'Zevora'],
+  openGraph: {
+    type: 'website',
+    siteName: SITE.name,
+    title: SITE.title,
+    description: SITE.description,
+    locale: 'en_US',
+  },
+  twitter: { card: 'summary_large_image', title: SITE.title, description: SITE.description },
+  appleWebApp: { capable: true, title: SITE.name, statusBarStyle: 'default' },
 };
 
 export const viewport: Viewport = {

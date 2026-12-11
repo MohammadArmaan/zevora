@@ -3,7 +3,11 @@ import { Suspense } from 'react';
 import { AuthCard } from '@/features/auth/auth-card';
 import { LoginForm } from '@/features/auth/login-form';
 import Link from 'next/link';
-export const metadata: Metadata = { title: 'Sign in' };
+export const metadata: Metadata = {
+  title: 'Sign in',
+  description: 'Sign in to Zevora to pick up your conversations.',
+  alternates: { canonical: '/login' },
+};
 
 export default function Page() {
   return (

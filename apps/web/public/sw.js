@@ -14,7 +14,7 @@ self.addEventListener('push', (event) => {
         body: data.body,
         // Same tag as the in-page alert, so one chat never stacks two.
         tag: data.conversationId,
-        icon: '/favicon.ico',
+        icon: '/icons/icon-192.png',
         data: { path },
       });
     })(),

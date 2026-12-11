@@ -3,7 +3,11 @@ import { Suspense } from 'react';
 import { AuthCard } from '@/features/auth/auth-card';
 import { RegisterForm } from '@/features/auth/register-form';
 import Link from 'next/link';
-export const metadata: Metadata = { title: 'Create your account' };
+export const metadata: Metadata = {
+  title: 'Create your account',
+  description: 'Create a free Zevora account to chat, call and share your screen.',
+  alternates: { canonical: '/register' },
+};
 
 export default function Page() {
   return (

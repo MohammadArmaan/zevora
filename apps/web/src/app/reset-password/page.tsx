@@ -3,7 +3,7 @@ import { Suspense } from 'react';
 import { AuthCard } from '@/features/auth/auth-card';
 import { ResetPasswordForm } from '@/features/auth/token-pages';
 
-export const metadata: Metadata = { title: 'Choose a new password' };
+export const metadata: Metadata = { title: 'Choose a new password', robots: { index: false } };
 
 export default function Page() {
   return (
