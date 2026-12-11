@@ -52,6 +52,7 @@ export const RULES = {
   callSignal: { name: 'call-signal', limit: 1_200, windowMs: 60_000 },
   avatarUpload: { name: 'avatar', limit: 10, windowMs: 3_600_000 },
   userSearch: { name: 'user-search', limit: 30, windowMs: 60_000 },
+  botSearch: { name: 'bot-search', limit: 60, windowMs: 60_000 },
   conversationCreate: { name: 'conv-create', limit: 20, windowMs: 3_600_000 },
   // Realtime (docs/SOCKET_EVENTS.md §8)
   socketConnectIp: { name: 'ws-connect-ip', limit: 20, windowMs: 60_000 },

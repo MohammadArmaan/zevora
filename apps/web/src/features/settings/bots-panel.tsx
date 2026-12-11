@@ -3,13 +3,16 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { botInputSchema, type BotDto, type BotInput } from '@zevora/contracts';
 import { Loader2, Sparkles } from 'lucide-react';
+import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { keys } from '@/features/chat/cache';
 import { botKeys, botsApi } from '@/features/chat/bots';
+import { PublishButton } from '@/features/chat/components/publish-button';
 import { errorMessage } from '@/lib/api/errors';
 import { AutoReplyPanel } from './auto-reply-panel';
 
@@ -100,6 +103,7 @@ export function BotForm({
 
 function BotRow({ bot, onEdit }: { bot: BotDto; onEdit: () => void }) {
   const queryClient = useQueryClient();
+  const router = useRouter();
   const [trying, setTrying] = useState(false);
   const [message, setMessage] = useState('');
   const test = useMutation({
@@ -113,10 +117,27 @@ function BotRow({ bot, onEdit }: { bot: BotDto; onEdit: () => void }) {
         <div className="min-w-0">
           <p className="truncate font-medium">{bot.name}</p>
           <p className="truncate text-xs text-muted-foreground">
-            @{bot.handle} {bot.about ? `· ${bot.about}` : ''}
+            {bot.published ? 'Public' : 'Private'} · @{bot.handle}{' '}
+            {bot.about ? `· ${bot.about}` : ''}
           </p>
         </div>
-        <div className="ml-auto flex gap-1">
+        <div className="ml-auto flex flex-wrap justify-end gap-1">
+          <PublishButton bot={bot} />
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              botsApi
+                .openChat(bot.id)
+                .then(async (chat) => {
+                  await queryClient.invalidateQueries({ queryKey: keys.conversations });
+                  router.push(`/app/c/${chat.id}`);
+                })
+                .catch(failed);
+            }}
+          >
+            Chat
+          </Button>
           <Button size="sm" variant="ghost" onClick={() => setTrying((v) => !v)}>
             Try
           </Button>

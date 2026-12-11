@@ -1,7 +1,7 @@
 'use client';
 
 import { useQueryClient } from '@tanstack/react-query';
-import type { MessageDto } from '@zevora/contracts';
+import { type MessageDto, ASSISTANT_ID } from '@zevora/contracts';
 import {
   ArrowDown,
   ArrowLeft,
@@ -80,6 +80,7 @@ export function ChatThread({ conversationId }: { conversationId: string }) {
   const pending = useChatStore((s) => s.pending[conversationId] ?? EMPTY);
   const typingIds = useChatStore((s) => s.typing[conversationId] ?? EMPTY);
   const peer = conversation.data?.peer;
+  const bot = conversation.data?.botChat;
   const [dialog, setDialog] = useState<'info' | 'look' | null>(null);
   const look = resolveChatLook(conversation.data?.appearance, me?.profile.preferences);
   const connection = useChatStore((s) => s.connection);
@@ -229,11 +230,15 @@ export function ChatThread({ conversationId }: { conversationId: string }) {
     ? ''
     : typing
       ? null
-      : conversation.data.type === 'DIRECT'
-        ? peerPresence?.state === 'online'
-          ? 'Online'
-          : formatLastSeen(peerPresence?.lastSeenAt)
-        : `${conversation.data.members.length} members`;
+      : bot
+        ? bot.id === ASSISTANT_ID
+          ? 'Private chat'
+          : 'Bot'
+        : conversation.data.type === 'DIRECT'
+          ? peerPresence?.state === 'online'
+            ? 'Online'
+            : formatLastSeen(peerPresence?.lastSeenAt)
+          : `${conversation.data.members.length} members`;
 
   return (
     <section
@@ -259,6 +264,7 @@ export function ChatThread({ conversationId }: { conversationId: string }) {
               name={title}
               seed={peer?.id ?? conversationId}
               url={peer?.avatarUrl}
+              emoji={bot?.emoji}
               presence={peerPresence?.state}
               className="max-sm:[&>span:first-child]:size-9"
             />
@@ -286,7 +292,7 @@ export function ChatThread({ conversationId }: { conversationId: string }) {
         {conversation.data ? (
           <>
             <div className="ml-auto flex shrink-0 items-center sm:gap-1">
-              {(['VOICE', 'VIDEO'] as const).map((kind) => (
+              {(bot ? [] : (['VOICE', 'VIDEO'] as const)).map((kind) => (
                 <Button
                   key={kind}
                   variant="ghost"
@@ -321,9 +327,11 @@ export function ChatThread({ conversationId }: { conversationId: string }) {
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-52">
-                <DropdownMenuItem onSelect={() => setDialog('info')}>
-                  <Info /> {conversation.data.type === 'DIRECT' ? 'Contact info' : 'Group info'}
-                </DropdownMenuItem>
+                {bot ? null : (
+                  <DropdownMenuItem onSelect={() => setDialog('info')}>
+                    <Info /> {conversation.data.type === 'DIRECT' ? 'Contact info' : 'Group info'}
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuItem onSelect={() => setDialog('look')}>
                   <Palette /> Chat appearance
                 </DropdownMenuItem>
@@ -332,10 +340,12 @@ export function ChatThread({ conversationId }: { conversationId: string }) {
                     <Sparkles /> Summarise chat
                   </DropdownMenuItem>
                 ) : null}
-                <DropdownMenuItem onSelect={() => setBotsOpen(true)}>
-                  <Bot /> Bots in this chat
-                </DropdownMenuItem>
-                {canToggleAi ? (
+                {bot ? null : (
+                  <DropdownMenuItem onSelect={() => setBotsOpen(true)}>
+                    <Bot /> Bots in this chat
+                  </DropdownMenuItem>
+                )}
+                {canToggleAi && !bot ? (
                   <DropdownMenuItem
                     onSelect={() => {
                       aiApi

@@ -254,7 +254,7 @@ export async function createContainer(
   messages.assistant = async (message) => {
     await Promise.all([ai.onMessage(message), autoReply.onMessage(message)]);
   };
-  const bots = new BotsService(prisma, conversations, aiGate, llm);
+  const bots = new BotsService(prisma, conversations, aiGate, llm, hub);
   const stickers = new StickersService(prisma, storage, conversations, logger);
   const content = overrides.content ?? new WebContentSource(env.GIPHY_API_KEY);
   const calls = new CallsService(redis, prisma, storage, conversations, messages, hub, env, logger);

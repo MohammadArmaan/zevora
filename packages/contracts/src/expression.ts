@@ -68,8 +68,11 @@ export const botDtoSchema = z.object({
   emoji: z.string(),
   about: z.string(),
   instructions: z.string(),
+  /** Anyone can find and message it. */
+  published: z.boolean().default(false),
 });
 export type BotDto = z.infer<typeof botDtoSchema>;
+export const botPublishInputSchema = z.object({ published: z.boolean() });
 export const botListSchema = z.object({ items: z.array(botDtoSchema) });
 
 /** What everyone in a chat sees about a bot there (never its instructions). */

@@ -6,6 +6,7 @@ import {
   preferencesSchema,
   type AiSuggestDto,
   type AiSummaryDto,
+  type ConversationDto,
   type MessageDto,
 } from '@zevora/contracts';
 import type { Bot, PrismaClient } from '@zevora/db';
@@ -18,6 +19,7 @@ import type { RealtimeHub } from '../realtime/hub.js';
 import type { LlmProvider } from './llm.js';
 import {
   botPrompt,
+  privatePrompt,
   replyPrompt,
   suggestPrompt,
   summaryPrompt,
@@ -60,9 +62,13 @@ export class AiService {
   async onMessage(message: MessageDto): Promise<void> {
     const { conversationId, senderId, body } = message;
     if (!this.llm || !senderId || !body) return;
-    if (!body.includes('@') && !message.replyToMessageId && !body.trim().endsWith('?')) return;
     try {
       const settings = await this.settings(conversationId);
+      // In a private chat with a bot or Zevora AI, every message gets an answer.
+      if (settings.botChat || settings.aiChat) {
+        return await this.answerPrivately(message, senderId, body, settings);
+      }
+      if (!body.includes('@') && !message.replyToMessageId && !body.trim().endsWith('?')) return;
       if (settings.aiEnabled === false) return;
       for (const responder of await this.responders(message, body, settings)) {
         if ((await this.gate.take(senderId)) !== 'ok') return;
@@ -72,6 +78,79 @@ export class AiService {
     } catch (error) {
       this.logger.error({ err: error, conversationId }, 'assistant failed');
     }
+  }
+
+  /** The private chat with Zevora AI, made the first time it is asked for. */
+  openChat(userId: string): Promise<ConversationDto> {
+    if (!this.llm) throw new AppError('AI_UNAVAILABLE', 'Zevora AI is not set up on this server');
+    return this.conversations.openSolo(userId, {
+      key: `ai:${userId}`,
+      title: ASSISTANT_NAME,
+      settings: { aiChat: true },
+    });
+  }
+
+  private async answerPrivately(
+    message: MessageDto,
+    senderId: string,
+    body: string,
+    settings: ChatSettings,
+  ): Promise<void> {
+    const { conversationId } = message;
+    let bot: Bot | null = null;
+    if (settings.botChat) {
+      const installed = await this.prisma.conversationBot.findFirst({
+        where: { conversationId, botId: settings.botChat },
+        select: { bot: true },
+      });
+      bot = installed?.bot ?? null;
+    }
+    const gone = !!settings.botChat && !bot;
+    const hidden = !!bot && !bot.published && bot.ownerId !== senderId;
+    const allowed = gone || hidden ? 'ok' : await this.gate.take(senderId);
+    // Silence would look broken here, so say why there is no real answer.
+    const excuse = gone
+      ? 'This bot is no longer available.'
+      : hidden
+        ? 'This bot is not public right now.'
+        : allowed === 'busy'
+          ? 'That is a lot at once. Ask me again in a few minutes.'
+          : allowed === 'spent'
+            ? "You've used today's AI allowance. It resets at midnight UTC."
+            : null;
+    if (excuse) {
+      await this.messages.postAssistant(conversationId, {
+        body: excuse,
+        replyToMessageId: message.id,
+        requestedBy: senderId,
+      });
+      return;
+    }
+    await this.reply(message, senderId, body, bot, undefined, true);
+  }
+
+  /** What the bot sells, so prices and stock come from the database and not from the model. */
+  private async catalogue(botId: string): Promise<string> {
+    const listings = await this.prisma.listing.findMany({
+      where: { botId, active: true },
+      orderBy: { createdAt: 'asc' },
+      take: 20,
+    });
+    if (listings.length === 0) return '';
+    const lines = listings.map((item) => {
+      const when = item.startsAt
+        ? `, on ${item.startsAt.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })} IST`
+        : '';
+      const where = item.venue ? `, at ${item.venue}` : '';
+      const details = item.details ? ` (${item.details})` : '';
+      return `- ${item.title}: ₹${item.pricePaise / 100}, ${item.quantity} available${when}${where}${details}`;
+    });
+    return [
+      '',
+      'What is on sale now. These are the only correct prices and stock, whatever your job says:',
+      ...lines,
+      'Buying in chat is not open yet: never ask for payment details or say anything is booked.',
+    ].join('\n');
   }
 
   /** Who was called: by "@handle", or by replying to something they said. `null` is Zevora AI. */
@@ -113,6 +192,7 @@ export class AiService {
     body: string,
     bot: Bot | null,
     notes: string | undefined,
+    solo = false,
   ) {
     const { conversationId } = message;
     const typing = (isTyping: boolean) =>
@@ -128,20 +208,25 @@ export class AiService {
       // otherwise someone added later would learn what was said before they joined.
       const { _max } = await this.prisma.conversationMember.aggregate({
         where: { conversationId, leftAt: null },
-        _max: { joinedAtSeq: true },
+        _max: { joinedAtSeq: true, clearedAtSeq: true },
       });
+      const joined = _max.joinedAtSeq ?? 0n;
+      // Alone with it, "clear chat" also makes it forget what was cleared.
+      const cleared = solo ? (_max.clearedAtSeq ?? 0n) : 0n;
       const context = await this.transcript(conversationId, senderId, {
         ...REPLY_CONTEXT,
-        floor: _max.joinedAtSeq ?? 0n,
+        floor: cleared > joined ? cleared : joined,
       });
-      const system = bot ? botPrompt(bot) : replyPrompt(await this.tone(senderId));
+      const system = bot
+        ? botPrompt(bot) + (await this.catalogue(bot.id))
+        : (solo ? privatePrompt : replyPrompt)(await this.tone(senderId));
       answer = await this.llm!.generate({
         system: notes ? withChatNotes(system, notes) : system,
         user: `<chat>\n${context.text}\n</chat>\n\nThe request to answer: ${oneLine(body)}`,
         tier: 'smart',
         // Bots get more room: explanations and code need it.
-        maxTokens: bot ? 1_800 : 900,
-        temperature: bot ? 0.7 : 0.9,
+        maxTokens: bot || solo ? 1_800 : 900,
+        temperature: bot || solo ? 0.7 : 0.9,
       });
     } catch (error) {
       this.logger.warn({ err: error, conversationId }, 'assistant reply failed');
@@ -151,7 +236,7 @@ export class AiService {
     }
     await this.messages.postAssistant(conversationId, {
       // Chat bubbles show plain text, so drop the markdown emphasis models like to add.
-      body: plainText(answer).slice(0, bot ? BOT_REPLY_MAX_CHARS : REPLY_MAX_CHARS),
+      body: plainText(answer).slice(0, bot || solo ? BOT_REPLY_MAX_CHARS : REPLY_MAX_CHARS),
       replyToMessageId: message.id,
       requestedBy: senderId,
       ...(bot ? { bot: { id: bot.id, name: bot.name, emoji: bot.emoji } } : {}),

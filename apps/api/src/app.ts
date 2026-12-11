@@ -134,14 +134,14 @@ export function createApp(deps: AppDependencies): Express {
     v1.use(
       chatRouter({ conversations, messages, media, users, limiter, requireAuth: authenticate }),
     );
-    if (deps.ai) v1.use(aiRouter({ ai: deps.ai, requireAuth: authenticate }));
+    if (deps.ai) v1.use(aiRouter({ ai: deps.ai, limiter, requireAuth: authenticate }));
     if (deps.callNotes) {
       v1.use(callNotesRouter({ notes: deps.callNotes, requireAuth: authenticate }));
     }
     if (deps.groups) {
       v1.use(groupsRouter({ groups: deps.groups, limiter, requireAuth: authenticate }));
     }
-    if (deps.bots) v1.use(botsRouter({ bots: deps.bots, requireAuth: authenticate }));
+    if (deps.bots) v1.use(botsRouter({ bots: deps.bots, limiter, requireAuth: authenticate }));
     if (deps.stories) {
       v1.use(storiesRouter({ stories: deps.stories, limiter, requireAuth: authenticate }));
     }

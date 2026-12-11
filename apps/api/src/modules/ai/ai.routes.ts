@@ -6,18 +6,31 @@ import {
 import { Router, type RequestHandler } from 'express';
 import { parse } from '../../lib/validate.js';
 import { authOf } from '../../middleware/auth.js';
+import { rateLimit, RULES } from '../../middleware/rate-limit.js';
+import type { RateLimiter } from '../../infra/rate-limit.js';
 import type { AiService } from './ai.service.js';
 
 /** Mounted at /api/v1. */
 export function aiRouter({
   ai,
+  limiter,
   requireAuth,
 }: {
   ai: AiService;
+  limiter: RateLimiter;
   requireAuth: RequestHandler;
 }): Router {
   const router = Router();
   const path = '/conversations/:id/ai';
+
+  router.post(
+    '/ai/chat',
+    requireAuth,
+    rateLimit(limiter, RULES.conversationCreate, (req) => authOf(req).userId),
+    async (req, res) => {
+      res.json(await ai.openChat(authOf(req).userId));
+    },
+  );
 
   router.post(`${path}/summary`, requireAuth, async (req, res) => {
     const { afterSeq } = parse(aiSummaryInputSchema, req.body);

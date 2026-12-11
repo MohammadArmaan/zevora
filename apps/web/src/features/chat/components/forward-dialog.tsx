@@ -100,7 +100,12 @@ export function ForwardDialog({
                     on ? 'bg-primary/10' : 'hover:bg-accent/60',
                   )}
                 >
-                  <UserAvatar name={titleOf(c)} seed={c.peer?.id ?? c.id} url={c.peer?.avatarUrl} />
+                  <UserAvatar
+                    name={titleOf(c)}
+                    seed={c.peer?.id ?? c.id}
+                    url={c.peer?.avatarUrl}
+                    emoji={c.botChat?.emoji}
+                  />
                   <span className="min-w-0 flex-1 truncate font-semibold">{titleOf(c)}</span>
                   <span
                     className={cn(

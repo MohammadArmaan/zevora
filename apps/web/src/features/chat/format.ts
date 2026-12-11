@@ -46,6 +46,7 @@ export function formatLastSeen(iso: string | undefined, now = new Date()): strin
 }
 
 export function titleOf(conversation: ConversationDto): string {
+  if (conversation.botChat) return conversation.botChat.name;
   if (conversation.type === 'DIRECT') return conversation.peer?.displayName ?? 'Zevora user';
   return conversation.title ?? 'Group';
 }

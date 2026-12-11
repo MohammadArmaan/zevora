@@ -1,19 +1,25 @@
 'use client';
 
 import type { ConversationDto } from '@zevora/contracts';
-import { PenSquare, Search } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
+import { PenSquare, Search, Sparkles } from 'lucide-react';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
+import { toast } from 'sonner';
 import { useHydrated } from '@/lib/use-hydrated';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useMe } from '@/features/auth/api';
+import { errorMessage } from '@/lib/api/errors';
 import { cn } from '@/lib/utils';
 import { useChatStore } from '@/stores/chat-store';
+import { aiApi } from '../ai';
 import { useConversations } from '../api';
+import { keys } from '../cache';
 import { formatListTime, previewOf, titleOf } from '../format';
+import { BotResults, useBotSearch } from './bot-results';
 import { ConnectionPill } from './connection-pill';
 import { NewChatDialog } from './new-chat-dialog';
 import { TypingDots } from './typing-dots';
@@ -48,6 +54,7 @@ function ConversationItem({
         name={title}
         seed={conversation.peer?.id ?? conversation.id}
         url={conversation.peer?.avatarUrl}
+        emoji={conversation.botChat?.emoji}
         presence={peerPresence}
       />
       <div className="min-w-0 flex-1">
@@ -102,6 +109,22 @@ export function ConversationList() {
   const [query, setQuery] = useState('');
   const [dialogOpen, setDialogOpen] = useState(false);
   const hydrated = useHydrated();
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const bots = useBotSearch(query, true);
+  // Bots you already have a chat with are in the list above.
+  const newBots = bots.items.filter((b) => !data?.some((c) => c.botChat?.id === b.id));
+
+  const open = async (id: string) => {
+    await queryClient.invalidateQueries({ queryKey: keys.conversations });
+    setQuery('');
+    router.push(`/app/c/${id}`);
+  };
+  const openAssistant = () =>
+    aiApi.openChat().then(
+      (conversation) => open(conversation.id),
+      (error: unknown) => toast.error(errorMessage(error)),
+    );
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -119,6 +142,16 @@ export function ConversationList() {
           <ConnectionPill />
           <Button
             size="icon-sm"
+            variant="ghost"
+            className="rounded-full"
+            aria-label="Chat privately with Zevora AI"
+            title="Zevora AI"
+            onClick={() => void openAssistant()}
+          >
+            <Sparkles />
+          </Button>
+          <Button
+            size="icon-sm"
             variant="brand"
             aria-label="New chat"
             onClick={() => setDialogOpen(true)}
@@ -134,8 +167,8 @@ export function ConversationList() {
           <Input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search chats"
-            aria-label="Search chats"
+            placeholder="Search chats and bots"
+            aria-label="Search chats and bots"
             className="h-10 rounded-full pl-10"
           />
         </div>
@@ -165,7 +198,7 @@ export function ConversationList() {
               Try again
             </button>
           </div>
-        ) : filtered.length === 0 ? (
+        ) : filtered.length === 0 && newBots.length === 0 ? (
           <div className="px-6 py-14 text-center">
             <p className="font-display text-xl font-bold">
               {query ? 'No matches' : 'No chats yet'}
@@ -180,9 +213,17 @@ export function ConversationList() {
             ) : null}
           </div>
         ) : (
-          filtered.map((c) => (
-            <ConversationItem key={c.id} conversation={c} active={c.id === params.id} />
-          ))
+          <>
+            {filtered.map((c) => (
+              <ConversationItem key={c.id} conversation={c} active={c.id === params.id} />
+            ))}
+            {newBots.length > 0 ? (
+              <div className="px-2 pt-3">
+                <h2 className="pb-2 text-xs font-semibold text-muted-foreground">Bots</h2>
+                <BotResults bots={newBots} onOpened={(id) => void open(id)} />
+              </div>
+            ) : null}
+          </>
         )}
       </nav>
 

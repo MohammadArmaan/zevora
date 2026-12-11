@@ -178,6 +178,18 @@ export const conversationMemberDtoSchema = z.object({
   lastReadSeq: z.number().int().nonnegative(),
 });
 
+/** The public face of a bot: what anyone searching for it can see. */
+export const botCardSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  handle: z.string(),
+  emoji: z.string(),
+  about: z.string(),
+});
+export type BotCard = z.infer<typeof botCardSchema>;
+
+export const botSearchSchema = z.object({ items: z.array(botCardSchema) });
+
 export const conversationDtoSchema = z.object({
   id: idSchema,
   type: conversationTypeSchema,
@@ -185,6 +197,8 @@ export const conversationDtoSchema = z.object({
   title: z.string().nullable(),
   description: z.string().nullable(),
   /** For DIRECT conversations: the other person. */
+  /** Set when this is a private chat with a bot or Zevora AI. Defaults for servers that predate it. */
+  botChat: botCardSchema.nullable().default(null),
   peer: userSummarySchema.nullable(),
   /** Your private settings for the other person in a DIRECT chat. */
   contact: z
