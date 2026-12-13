@@ -41,3 +41,75 @@ export const shopSchema = z.object({
   listings: z.array(listingSchema),
 });
 export type ShopDto = z.infer<typeof shopSchema>;
+
+/** What a buyer sees of a bot's listings. */
+export const storeItemSchema = z.object({
+  id: idSchema,
+  title: z.string(),
+  details: z.string(),
+  venue: z.string(),
+  startsAt: z.iso.datetime().nullable(),
+  pricePaise: z.number().int(),
+  quantity: z.number().int(),
+});
+export type StoreItem = z.infer<typeof storeItemSchema>;
+
+export const storeSchema = z.object({
+  /** False when the seller has not finished setting up, so nothing can be bought yet. */
+  buyable: z.boolean(),
+  items: z.array(storeItemSchema),
+});
+export type StoreDto = z.infer<typeof storeSchema>;
+
+export const MAX_PER_ORDER = 10;
+export const ORDER_HOLD_MINUTES = 10;
+
+export const orderInputSchema = z.object({
+  listingId: idSchema,
+  /** The buyer's chat with the bot: orders are placed in the chat. */
+  conversationId: idSchema,
+  quantity: z.number().int().min(1).max(MAX_PER_ORDER),
+});
+export type OrderInput = z.infer<typeof orderInputSchema>;
+
+export const orderStatusSchema = z.enum(['PENDING', 'PAID', 'EXPIRED', 'CANCELLED', 'REFUNDED']);
+
+export const orderSchema = z.object({
+  id: idSchema,
+  status: orderStatusSchema,
+  title: z.string(),
+  venue: z.string(),
+  startsAt: z.iso.datetime().nullable(),
+  quantity: z.number().int(),
+  amountPaise: z.number().int(),
+  holdExpiresAt: z.iso.datetime(),
+  /** Only once it is paid, and only to the buyer. */
+  tickets: z.array(z.object({ code: z.string(), checkedIn: z.boolean() })),
+});
+export type OrderDto = z.infer<typeof orderSchema>;
+
+/** What the browser needs to open Razorpay's window for an order. */
+export const orderCheckoutSchema = z.object({
+  order: orderSchema,
+  keyId: z.string(),
+  razorpayOrderId: z.string(),
+  name: z.string(),
+  email: z.string(),
+});
+export type OrderCheckoutDto = z.infer<typeof orderCheckoutSchema>;
+
+export const confirmOrderInputSchema = z.object({
+  razorpayPaymentId: z.string().min(1).max(100),
+  razorpaySignature: z.string().min(1).max(200),
+});
+export type ConfirmOrderInput = z.infer<typeof confirmOrderInputSchema>;
+
+/** Stored on the chat message that announces a purchase. */
+export const orderReferenceSchema = z.object({
+  id: idSchema,
+  title: z.string(),
+  quantity: z.number().int(),
+  amountPaise: z.number().int(),
+  refunded: z.boolean().default(false),
+});
+export type OrderReference = z.infer<typeof orderReferenceSchema>;

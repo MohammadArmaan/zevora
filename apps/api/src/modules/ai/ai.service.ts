@@ -149,7 +149,7 @@ export class AiService {
       '',
       'What is on sale now. These are the only correct prices and stock, whatever your job says:',
       ...lines,
-      'Buying in chat is not open yet: never ask for payment details or say anything is booked.',
+      'Customers buy by tapping the Buy button under the chat, when it is shown. Never ask for card or payment details, never say anything is booked or paid, and if they want to buy, tell them to tap Buy.',
     ].join('\n');
   }
 

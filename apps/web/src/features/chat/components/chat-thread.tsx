@@ -40,6 +40,7 @@ import { flattenMessages } from '../cache';
 import { useConversation, useMessages } from '../api';
 import { formatDayLabel, formatLastSeen, isSameDay, titleOf } from '../format';
 import { SummaryDialog } from './ai-tools';
+import { StoreBar } from '@/features/shop/store-bar';
 import { ChatBotsDialog } from './chat-bots';
 import { safetyApi, useRefreshPeople } from '../safety';
 import { ChatAppearanceDialog, ChatInfoDialog } from './chat-dialogs';
@@ -533,7 +534,12 @@ export function ChatThread({ conversationId }: { conversationId: string }) {
           </Button>
         </div>
       ) : (
-        <Composer conversation={conversation.data} onSent={() => scrollToBottom(true)} />
+        <>
+          {conversation.data && bot && bot.id !== ASSISTANT_ID ? (
+            <StoreBar conversation={conversation.data} />
+          ) : null}
+          <Composer conversation={conversation.data} onSent={() => scrollToBottom(true)} />
+        </>
       )}
       {conversation.data ? (
         <ChatBotsDialog

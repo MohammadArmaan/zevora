@@ -26,6 +26,7 @@ export function rateLimit(
 }
 
 export const RULES = {
+  orderCreate: { name: 'order-create', limit: 30, windowMs: 3_600_000 },
   billingChange: { name: 'billing-change', limit: 10, windowMs: 3_600_000 },
   report: { name: 'report', limit: 10, windowMs: 3_600_000 },
   storyPost: { name: 'story-post', limit: 30, windowMs: 3_600_000 },

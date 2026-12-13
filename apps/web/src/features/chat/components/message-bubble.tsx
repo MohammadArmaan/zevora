@@ -1,5 +1,6 @@
 'use client';
 
+import { OrderCard } from '@/features/shop/order-card';
 import { StoryQuote } from './story-quote';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -11,6 +12,7 @@ import {
   type ConversationDto,
   type Location,
   type MessageDto,
+  orderReferenceSchema,
   storyReferenceSchema,
 } from '@zevora/contracts';
 import {
@@ -235,6 +237,7 @@ export function MessageBubble({
   const deleted = message.deletedForEveryone;
   const bare = message.type === 'STICKER' && !deleted;
   const story = storyReferenceSchema.safeParse(message.metadata.story);
+  const order = orderReferenceSchema.safeParse(message.metadata.order);
 
   return (
     <div
@@ -305,6 +308,7 @@ export function MessageBubble({
           ) : (
             <MessageContent message={message} conversation={conversation} mine={mine} meId={meId} />
           )}
+          {!deleted && order.success ? <OrderCard order={order.data} /> : null}
           <span
             className={cn(
               'ml-2 inline-block translate-y-1 text-[10px] whitespace-nowrap',

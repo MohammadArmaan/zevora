@@ -42,6 +42,9 @@ const workers = queueConnection
     })
   : undefined;
 
+// Holds that ran out give their stock back; buyers who paid and left are found here too.
+const sweeper = setInterval(() => void container.orders.sweep(), 60_000);
+shutdown.register('stop-order-sweeper', () => clearInterval(sweeper));
 shutdown.register('mark-not-ready', () => health.markShuttingDown());
 shutdown.register('stop-keep-alive', stopKeepAlive);
 // Closing Socket.IO also closes the HTTP server; clients reconnect to a healthy instance

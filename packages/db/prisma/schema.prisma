@@ -88,6 +88,8 @@ enum VerificationPurpose {
 
 model User {
   id              String     @id @default(uuid(7)) @db.Uuid
+  ordersBought    Order[]    @relation("OrdersBought")
+  ordersSold      Order[]    @relation("OrdersSold")
   email           String     @unique @db.Citext
   emailVerifiedAt DateTime?  @map("email_verified_at") @db.Timestamptz(3)
   passwordHash    String?    @map("password_hash")
@@ -765,8 +767,69 @@ model Listing {
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  bot Bot @relation(fields: [botId], references: [id], onDelete: Cascade)
+  bot    Bot     @relation(fields: [botId], references: [id], onDelete: Cascade)
+  orders Order[]
 
   @@index([botId])
   @@map("listings")
+}
+
+enum OrderStatus {
+  /// Stock is held for the buyer until `holdExpiresAt`.
+  PENDING
+  PAID
+  /// The hold ran out and the stock went back on sale.
+  EXPIRED
+  CANCELLED
+  REFUNDED
+}
+
+/// Someone buying from a bot. Money goes to the seller's own Razorpay account.
+model Order {
+  id                String      @id @default(uuid(7)) @db.Uuid
+  /// Kept after the listing is deleted, so the buyer's ticket still makes sense.
+  listingId         String?     @map("listing_id") @db.Uuid
+  buyerId           String      @map("buyer_id") @db.Uuid
+  sellerId          String      @map("seller_id") @db.Uuid
+  conversationId    String?     @map("conversation_id") @db.Uuid
+  /// What was bought, copied at the time.
+  title             String      @db.VarChar(80)
+  venue             String      @default("") @db.VarChar(120)
+  startsAt          DateTime?   @map("starts_at") @db.Timestamptz(3)
+  quantity          Int
+  unitPaise         Int         @map("unit_paise")
+  amountPaise       Int         @map("amount_paise")
+  status            OrderStatus @default(PENDING)
+  razorpayOrderId   String?     @unique @map("razorpay_order_id")
+  razorpayPaymentId String?     @unique @map("razorpay_payment_id")
+  holdExpiresAt     DateTime    @map("hold_expires_at") @db.Timestamptz(3)
+  paidAt            DateTime?   @map("paid_at") @db.Timestamptz(3)
+  refundedAt        DateTime?   @map("refunded_at") @db.Timestamptz(3)
+  createdAt         DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  listing Listing? @relation(fields: [listingId], references: [id], onDelete: SetNull)
+  buyer   User     @relation("OrdersBought", fields: [buyerId], references: [id], onDelete: Cascade)
+  seller  User     @relation("OrdersSold", fields: [sellerId], references: [id], onDelete: Cascade)
+  tickets Ticket[]
+
+  @@index([buyerId, createdAt])
+  @@index([sellerId, createdAt])
+  @@index([status, holdExpiresAt])
+  @@index([listingId])
+  @@map("orders")
+}
+
+/// One per item bought. The code is what the QR shows; the seller scans it at the door.
+model Ticket {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  orderId     String    @map("order_id") @db.Uuid
+  code        String    @unique
+  checkedInAt DateTime? @map("checked_in_at") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@map("tickets")
 }

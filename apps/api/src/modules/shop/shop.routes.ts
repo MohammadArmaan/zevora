@@ -1,23 +1,34 @@
-import { idSchema, listingInputSchema, sellerKeysInputSchema } from '@zevora/contracts';
+import {
+  confirmOrderInputSchema,
+  idSchema,
+  listingInputSchema,
+  orderInputSchema,
+  sellerKeysInputSchema,
+} from '@zevora/contracts';
 import { Router, type RequestHandler } from 'express';
 import type { RateLimiter } from '../../infra/rate-limit.js';
 import { parse } from '../../lib/validate.js';
 import { authOf } from '../../middleware/auth.js';
 import { rateLimit, RULES } from '../../middleware/rate-limit.js';
+import type { OrdersService } from './orders.service.js';
 import type { ShopService } from './shop.service.js';
 
 /** Mounted at /api/v1. */
 export function shopRouter({
   shop,
+  orders,
   limiter,
   requireAuth,
 }: {
   shop: ShopService;
+  orders: OrdersService;
   limiter: RateLimiter;
   requireAuth: RequestHandler;
 }): Router {
   const router = Router();
   const keyChange = rateLimit(limiter, RULES.billingChange, (req) => authOf(req).userId);
+
+  const buying = rateLimit(limiter, RULES.orderCreate, (req) => authOf(req).userId);
 
   router.use('/shop', requireAuth);
   router.get('/shop', async (req, res) => {
@@ -42,6 +53,25 @@ export function shopRouter({
   router.delete('/shop/listings/:id', async (req, res) => {
     await shop.remove(authOf(req).userId, parse(idSchema, req.params.id));
     res.status(204).end();
+  });
+
+  router.get('/shop/stores/:botId', async (req, res) => {
+    res.json(await orders.store(authOf(req).userId, parse(idSchema, req.params.botId)));
+  });
+  router.post('/shop/orders', buying, async (req, res) => {
+    res
+      .status(201)
+      .json(await orders.create(authOf(req).userId, parse(orderInputSchema, req.body)));
+  });
+  router.get('/shop/orders/:id', async (req, res) => {
+    res.json(await orders.get(authOf(req).userId, parse(idSchema, req.params.id)));
+  });
+  router.post('/shop/orders/:id/confirm', async (req, res) => {
+    const input = parse(confirmOrderInputSchema, req.body);
+    res.json(await orders.confirm(authOf(req).userId, parse(idSchema, req.params.id), input));
+  });
+  router.post('/shop/orders/:id/cancel', async (req, res) => {
+    res.json(await orders.cancel(authOf(req).userId, parse(idSchema, req.params.id)));
   });
 
   return router;

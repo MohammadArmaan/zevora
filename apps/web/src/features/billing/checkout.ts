@@ -16,7 +16,7 @@ declare global {
   }
 }
 
-function load(): Promise<RazorpayConstructor> {
+export function loadCheckout(): Promise<RazorpayConstructor> {
   if (window.Razorpay) return Promise.resolve(window.Razorpay);
   return new Promise((resolve, reject) => {
     const script = document.createElement('script');
@@ -33,7 +33,7 @@ function load(): Promise<RazorpayConstructor> {
 
 /** Opens Razorpay's window. Resolves with its signed result, or `null` if it was closed. */
 export async function openCheckout(checkout: CheckoutDto): Promise<VerifyCheckoutInput | null> {
-  const Razorpay = await load();
+  const Razorpay = await loadCheckout();
   return new Promise((resolve) => {
     new Razorpay({
       key: checkout.keyId,

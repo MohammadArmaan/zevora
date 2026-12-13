@@ -57,6 +57,8 @@ import { RealtimeHub } from './modules/realtime/hub.js';
 import { UsersService } from './modules/users/users.service.js';
 import { SafetyService } from './modules/safety/safety.service.js';
 import { SecretBox } from './lib/secret-box.js';
+import { OrdersService } from './modules/shop/orders.service.js';
+import { SellerRazorpay } from './modules/shop/seller-razorpay.js';
 import { ShopService } from './modules/shop/shop.service.js';
 import { StoriesService } from './modules/stories/stories.service.js';
 
@@ -86,6 +88,7 @@ export interface Container {
   bots: BotsService;
   billing: BillingService;
   shop: ShopService;
+  orders: OrdersService;
   stickers: StickersService;
   stories: StoriesService;
   safety: SafetyService;
@@ -240,6 +243,16 @@ export async function createContainer(
     logger,
     overrides.sellerFetch,
   );
+  const orders = new OrdersService(
+    prisma,
+    entitlements,
+    conversations,
+    messages,
+    env.SELLER_SECRETS_KEY ? new SecretBox(env.SELLER_SECRETS_KEY) : undefined,
+    env.NODE_ENV === 'production',
+    new SellerRazorpay(logger, overrides.sellerFetch),
+    logger,
+  );
   const ai = new AiService(prisma, conversations, messages, hub, aiGate, llm, logger);
   const autoReply = new AutoReplyService(
     redis,
@@ -341,6 +354,7 @@ export async function createContainer(
     ai,
     billing,
     shop,
+    orders,
     callNotes,
     groups,
     bots,

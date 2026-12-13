@@ -44,6 +44,7 @@ export type AppDependencies = Pick<Container, 'env' | 'logger' | 'health' | 'all
       | 'push'
       | 'billing'
       | 'shop'
+      | 'orders'
       | 'content'
     >
   >;
@@ -149,8 +150,10 @@ export function createApp(deps: AppDependencies): Express {
     if (deps.billing) {
       v1.use(billingRouter({ billing: deps.billing, limiter, requireAuth: authenticate }));
     }
-    if (deps.shop) {
-      v1.use(shopRouter({ shop: deps.shop, limiter, requireAuth: authenticate }));
+    if (deps.shop && deps.orders) {
+      v1.use(
+        shopRouter({ shop: deps.shop, orders: deps.orders, limiter, requireAuth: authenticate }),
+      );
     }
     if (deps.safety) {
       v1.use(safetyRouter({ safety: deps.safety, limiter, requireAuth: authenticate }));

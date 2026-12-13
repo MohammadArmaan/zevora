@@ -220,6 +220,8 @@ export class MessagesService {
       requestedBy: string;
       /** Set when a user-made bot is answering rather than Zevora AI. */
       bot?: { id: string; name: string; emoji: string } | undefined;
+      /** Extra data for a card in the bubble, such as a purchase. */
+      metadata?: Record<string, unknown> | undefined;
     },
   ): Promise<void> {
     const stored = await this.prisma.$transaction(async (tx) => {
@@ -241,6 +243,7 @@ export class MessagesService {
             ai: true,
             requestedBy: input.requestedBy,
             ...(input.bot ? { bot: input.bot } : {}),
+            ...(input.metadata as Prisma.InputJsonObject | undefined),
           },
         },
         include: messageInclude,
