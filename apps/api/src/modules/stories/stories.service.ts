@@ -13,6 +13,7 @@ import {
   type StoryGroup,
 } from '@zevora/contracts';
 import type { MediaAsset, PrismaClient, Story } from '@zevora/db';
+import { z } from 'zod';
 import type { Logger } from '../../infra/logger.js';
 import type { ObjectStorage } from '../../infra/storage.js';
 import { AppError } from '../../lib/app-error.js';
@@ -21,6 +22,8 @@ import type { MessagesService } from '../chat/messages.service.js';
 import { aliasesOf, blockedWith } from '../safety/blocks.js';
 import { ATTACHMENT_URL_TTL_SECONDS, type MediaService } from '../media/media.service.js';
 import type { UploadedFile } from '../media/media.service.js';
+
+const framingSchema = z.object({ zoom: z.number(), x: z.number(), y: z.number() });
 
 type Row = Story & { asset: MediaAsset | null; audio: MediaAsset | null };
 
@@ -147,6 +150,10 @@ export class StoriesService {
           caption: input.caption,
           background: input.background,
           filter: input.filter,
+          audioStartMs: audio || input.trackId ? input.audioStartMs : 0,
+          ...(asset?.kind === 'VIDEO'
+            ? { framing: { zoom: input.zoom, x: input.panX, y: input.panY } }
+            : {}),
           expiresAt: new Date(Date.now() + STORY_HOURS * 3_600_000),
         },
       });
@@ -287,6 +294,8 @@ export class StoriesService {
       filter: filter.success ? filter.data : 'none',
       background: background.success ? background.data : 'blue',
       durationMs: row.asset?.durationMs ?? null,
+      framing: framingSchema.safeParse(row.framing).data ?? null,
+      audioStartMs: row.audioStartMs,
       createdAt: row.createdAt.toISOString(),
       seen,
       views,

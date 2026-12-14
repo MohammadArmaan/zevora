@@ -28,6 +28,7 @@ import { formatTime } from '@/features/chat/format';
 import { errorMessage } from '@/lib/api/errors';
 import { cn } from '@/lib/utils';
 import { storiesApi, storiesKey, trackUrl } from './api';
+import { FramedVideo } from './framed-video';
 
 const STILL_MS = 6_000;
 const WITH_MUSIC_MS = 12_000;
@@ -252,7 +253,25 @@ function Slide({
         }
         {...hold}
       >
-        {story.kind === 'VIDEO' && story.mediaUrl ? (
+        {story.kind === 'VIDEO' && story.mediaUrl && story.framing ? (
+          // Stories made with framing sit in a 9:16 frame, exactly as the author arranged them.
+          <div className="size-full" style={{ containerType: 'size' }}>
+            <div className="grid size-full place-items-center">
+              <FramedVideo
+                src={story.mediaUrl}
+                videoRef={video}
+                framing={story.framing}
+                filter={STORY_FILTERS[story.filter]}
+                // A chosen song replaces the video's own sound.
+                muted={muted || !!song}
+                onTimeUpdate={(el) => {
+                  if (el.duration) setProgress(el.currentTime / el.duration);
+                }}
+                onEnded={onNext}
+              />
+            </div>
+          </div>
+        ) : story.kind === 'VIDEO' && story.mediaUrl ? (
           <video
             ref={video}
             src={story.mediaUrl}
@@ -283,7 +302,22 @@ function Slide({
           </p>
         )}
       </div>
-      {song ? <audio ref={audio} src={song} autoPlay loop muted={muted} /> : null}
+      {song ? (
+        <audio
+          ref={audio}
+          src={song}
+          autoPlay
+          muted={muted}
+          // Starts where the author chose, and loops back to that point.
+          onLoadedMetadata={(e) => {
+            e.currentTarget.currentTime = story.audioStartMs / 1000;
+          }}
+          onEnded={(e) => {
+            e.currentTarget.currentTime = story.audioStartMs / 1000;
+            void e.currentTarget.play().catch(() => undefined);
+          }}
+        />
+      ) : null}
 
       <button
         type="button"

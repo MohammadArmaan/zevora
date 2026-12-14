@@ -536,6 +536,11 @@ model Story {
   caption    String    @default("") @db.VarChar(500)
   background String    @default("") @db.VarChar(20)
   filter     String    @default("none") @db.VarChar(20)
+  /// How the author zoomed and moved a video inside the 9:16 frame: { zoom, x, y }. Applied
+  /// when shown, so the video file is never re-encoded. Null for older stories.
+  framing    Json?
+  /// Where in the song playback starts, so the chorus can be chosen.
+  audioStartMs Int     @default(0) @map("audio_start_ms")
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   expiresAt  DateTime  @map("expires_at") @db.Timestamptz(3)
 

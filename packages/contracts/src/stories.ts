@@ -4,6 +4,7 @@ import { idSchema } from './common';
 export const STORY_HOURS = 24;
 export const STORY_CAPTION_MAX = 500;
 export const STORY_MAX_ACTIVE = 30;
+export const STORY_MAX_ZOOM = 4;
 export const STORY_VIDEO_MAX_MS = 60_000;
 export const STORY_MEDIA_MAX_BYTES = 25 * 1024 * 1024;
 export const STORY_AUDIO_MAX_BYTES = 10 * 1024 * 1024;
@@ -72,6 +73,12 @@ export const createStoryInputSchema = z.object({
   background: storyBackgroundSchema.default('blue'),
   trackId: storyTrackIdSchema.optional(),
   durationMs: z.coerce.number().int().min(0).optional(),
+  /** Videos: how it was zoomed and moved inside the 9:16 frame (shares of the frame). */
+  zoom: z.coerce.number().min(1).max(STORY_MAX_ZOOM).default(1),
+  panX: z.coerce.number().min(-2).max(2).default(0),
+  panY: z.coerce.number().min(-2).max(2).default(0),
+  /** Where in the song to start. */
+  audioStartMs: z.coerce.number().int().min(0).max(3_600_000).default(0),
 });
 export type CreateStoryInput = z.infer<typeof createStoryInputSchema>;
 
@@ -85,6 +92,9 @@ export const storyDtoSchema = z.object({
   filter: storyFilterSchema,
   background: storyBackgroundSchema,
   durationMs: z.number().nullable(),
+  /** Videos made since framing existed; null means show it the old way. */
+  framing: z.object({ zoom: z.number(), x: z.number(), y: z.number() }).nullable().default(null),
+  audioStartMs: z.number().int().default(0),
   createdAt: z.string(),
   seen: z.boolean(),
   /** Only on your own stories. */

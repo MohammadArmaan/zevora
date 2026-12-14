@@ -19,6 +19,13 @@ import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { formatDuration } from '../media';
+import {
+  paintStrokes,
+  SCRIBBLE_COLORS,
+  SCRIBBLE_SIZES,
+  ScribbleTools,
+  type Stroke,
+} from './scribble';
 
 // ── Looks ──────────────────────────────────────────────────────────────────────
 
@@ -35,11 +42,8 @@ const FILTERS = {
 } as const;
 type FilterKey = keyof typeof FILTERS;
 
-const COLORS = ['#ffffff', '#ef4444', '#f59e0b', '#22c55e', '#3b82f6', '#a855f7', '#000000'];
-/** Pen sizes as a share of the picture's width. */
-const SIZES = [0.006, 0.012, 0.024];
 /** Videos can be up to 50 MB; 90 s at this rate stays well under it. */
-const MAX_RECORDING_MS = 90_000;
+const DEFAULT_MAX_RECORDING_MS = 90_000;
 const VIDEO_BITS = 2_500_000;
 /** Shapes to shoot in; Auto uses whatever the camera gives. */
 const RATIOS = [
@@ -89,13 +93,6 @@ function cropOf(width: number, height: number, shape: number, zoom: number) {
 /** Holding the shutter this long starts a video. */
 const HOLD_MS = 400;
 
-interface Stroke {
-  color: string;
-  size: number;
-  /** Points as a share of the picture's width and height, so they survive any scaling. */
-  points: Array<[number, number]>;
-}
-
 type Shot = { kind: 'photo'; raw: HTMLCanvasElement } | { kind: 'video'; file: File; url: string };
 
 /** Safari can't filter canvas drawing; there the filter strip is simply not offered. */
@@ -116,25 +113,7 @@ function paint(
   context.filter = FILTERS[filter].css;
   context.drawImage(raw, 0, 0);
   context.filter = 'none';
-  context.lineCap = 'round';
-  context.lineJoin = 'round';
-  for (const stroke of strokes) {
-    context.strokeStyle = stroke.color;
-    context.fillStyle = stroke.color;
-    context.lineWidth = stroke.size * canvas.width;
-    const [first, ...rest] = stroke.points;
-    if (!first) continue;
-    if (rest.length === 0) {
-      context.beginPath();
-      context.arc(first[0] * canvas.width, first[1] * canvas.height, context.lineWidth / 2, 0, 7);
-      context.fill();
-      continue;
-    }
-    context.beginPath();
-    context.moveTo(first[0] * canvas.width, first[1] * canvas.height);
-    for (const [x, y] of rest) context.lineTo(x * canvas.width, y * canvas.height);
-    context.stroke();
-  }
+  paintStrokes(context, strokes, canvas.width, canvas.height);
 }
 
 async function openCamera(facing: 'user' | 'environment'): Promise<MediaStream> {
@@ -166,14 +145,22 @@ export function CameraDialog({
   open,
   onOpenChange,
   onCapture,
+  initialShape = 'auto',
+  maxRecordingMs = DEFAULT_MAX_RECORDING_MS,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onCapture: (file: File) => void;
+  /** The picture shape to start in (stories start in 9:16). */
+  initialShape?: '9:16' | '16:9' | '1:1' | '4:5' | 'auto';
+  /** How long a clip may be, in milliseconds. */
+  maxRecordingMs?: number;
 }) {
   if (!open || typeof document === 'undefined') return null;
   return createPortal(
     <Studio
+      initialShape={initialShape}
+      maxRecordingMs={maxRecordingMs}
       onClose={() => onOpenChange(false)}
       onCapture={(file) => {
         onCapture(file);
@@ -184,7 +171,17 @@ export function CameraDialog({
   );
 }
 
-function Studio({ onClose, onCapture }: { onClose: () => void; onCapture: (file: File) => void }) {
+function Studio({
+  onClose,
+  onCapture,
+  initialShape,
+  maxRecordingMs,
+}: {
+  onClose: () => void;
+  onCapture: (file: File) => void;
+  initialShape: '9:16' | '16:9' | '1:1' | '4:5' | 'auto';
+  maxRecordingMs: number;
+}) {
   const video = useRef<HTMLVideoElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const [media, setMedia] = useState<MediaStream | null>(null);
@@ -197,7 +194,7 @@ function Studio({ onClose, onCapture }: { onClose: () => void; onCapture: (file:
   const [elapsed, setElapsed] = useState(0);
   const [shot, setShot] = useState<Shot | null>(null);
   const [filtering] = useState(canFilterCanvas);
-  const [ratioKey, setRatioKey] = useState<(typeof RATIOS)[number]['key']>('auto');
+  const [ratioKey, setRatioKey] = useState<(typeof RATIOS)[number]['key']>(initialShape);
   const [native, setNative] = useState(16 / 9);
   const [space, setSpace] = useState<{ w: number; h: number } | null>(null);
   const [timer, setTimer] = useState<(typeof TIMERS)[number]>(0);
@@ -377,8 +374,8 @@ function Studio({ onClose, onCapture }: { onClose: () => void; onCapture: (file:
 
   // Stop on its own at the limit.
   useEffect(() => {
-    if (recording && elapsed >= MAX_RECORDING_MS) recorder.current?.stop();
-  }, [recording, elapsed]);
+    if (recording && elapsed >= maxRecordingMs) recorder.current?.stop();
+  }, [recording, elapsed, maxRecordingMs]);
 
   const cancelCountdown = () => {
     clearInterval(countdown.current);
@@ -820,8 +817,8 @@ function PhotoReview({
   const canvas = useRef<HTMLCanvasElement>(null);
   const [strokes, setStrokes] = useState<Stroke[]>([]);
   const [drawing, setDrawing] = useState(false);
-  const [color, setColor] = useState(COLORS[1] ?? '#ef4444');
-  const [size, setSize] = useState(SIZES[1] ?? 0.012);
+  const [color, setColor] = useState(SCRIBBLE_COLORS[1] ?? '#ef4444');
+  const [size, setSize] = useState(SCRIBBLE_SIZES[1] ?? 0.012);
   const live = useRef<Stroke | null>(null);
 
   useEffect(() => {
@@ -900,41 +897,7 @@ function PhotoReview({
       </div>
       <div className="space-y-3 bg-black px-3 pt-3">
         {drawing ? (
-          <div className="flex items-center justify-center gap-2.5">
-            {COLORS.map((c) => (
-              <button
-                key={c}
-                type="button"
-                aria-label={`Pen colour ${c}`}
-                aria-pressed={color === c}
-                onClick={() => setColor(c)}
-                style={{ backgroundColor: c }}
-                className={cn(
-                  'size-7 rounded-full border-2',
-                  color === c ? 'scale-110 border-white' : 'border-white/30',
-                )}
-              />
-            ))}
-            <span className="mx-1 h-5 w-px bg-white/25" />
-            {SIZES.map((s, i) => (
-              <button
-                key={s}
-                type="button"
-                aria-label={['Thin pen', 'Medium pen', 'Thick pen'][i]}
-                aria-pressed={size === s}
-                onClick={() => setSize(s)}
-                className={cn(
-                  'grid size-7 place-items-center rounded-full',
-                  size === s ? 'bg-white/25' : '',
-                )}
-              >
-                <span
-                  className="rounded-full bg-white"
-                  style={{ width: 4 + i * 4, height: 4 + i * 4 }}
-                />
-              </button>
-            ))}
-          </div>
+          <ScribbleTools color={color} size={size} onColor={setColor} onSize={setSize} />
         ) : filtering ? (
           <FilterStrip value={filter} onChange={onFilter} />
         ) : null}

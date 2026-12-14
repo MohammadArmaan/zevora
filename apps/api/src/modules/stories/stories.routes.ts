@@ -26,7 +26,7 @@ export function storiesRouter({
   const id = (value: unknown) => parse(idSchema, value);
   const upload = multer({
     storage: multer.memoryStorage(),
-    limits: { fileSize: STORY_MEDIA_MAX_BYTES, files: 2, fields: 8 },
+    limits: { fileSize: STORY_MEDIA_MAX_BYTES, files: 2, fields: 14 },
   }).fields([
     { name: 'media', maxCount: 1 },
     { name: 'audio', maxCount: 1 },

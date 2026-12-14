@@ -39,6 +39,34 @@ describe.skipIf(!integrationEnabled)('stories', () => {
       .png()
       .toBuffer();
 
+  it('remembers how a video was framed and where the song starts', async () => {
+    // Just enough of an MP4 for the file to be recognised as a video.
+    const mp4 = Buffer.concat([
+      Buffer.from([0, 0, 0, 0x18]),
+      Buffer.from('ftypmp42'),
+      Buffer.from([0, 0, 0, 0]),
+      Buffer.from('mp42isom'),
+      Buffer.alloc(64),
+    ]);
+    await post(ada)
+      .field('trackId', 'rain')
+      .field('audioStartMs', '12000')
+      .field('zoom', '2.5')
+      .field('panX', '0.2')
+      .field('panY', '-0.1')
+      .field('durationMs', '5000')
+      .attach('media', mp4, { filename: 'v.mp4', contentType: 'video/mp4' })
+      .expect(201);
+    const story = (await feed(ada))[0]!.stories[0]!;
+    expect(story).toMatchObject({
+      kind: 'VIDEO',
+      audioStartMs: 12000,
+      framing: { zoom: 2.5, x: 0.2, y: -0.1 },
+    });
+    // Zooming past the limit is refused.
+    await post(ada).field('caption', 'x').field('zoom', '9').expect(400);
+  });
+
   it('shows stories only to people the author has written to', async () => {
     await post(ada).field('caption', 'hello world').expect(201);
     expect(await feed(bob)).toMatchObject([

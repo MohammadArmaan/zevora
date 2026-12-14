@@ -123,8 +123,8 @@ Each phase ends with a review. Phases 1–3 are a sellable first release.
 
 ## 8. Decisions needed
 
-1. Enterprise price: per organisation (with a member cap, say 25) or per member?
-2. Does Enterprise include Business Bots?
+1. ~~Enterprise price~~ **Decided (2026-12-14): per organisation, member cap 25.**
+2. ~~Does Enterprise include Business Bots?~~ **Decided (2026-12-14): yes, 3 bots per organisation.**
 3. Are prices inclusive of GST?
 4. Can we spend on paid hosting and a domain before the first customer? If not, build and test with Razorpay test keys only.
 5. First selling example: movie tickets only, or a general "sell an item or a slot" bot with tickets as one template? (Recommended: general, with a ticket template.)

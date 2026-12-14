@@ -1,7 +1,8 @@
 'use client';
 
-import { RotateCw, Undo2, ZoomIn } from 'lucide-react';
+import { Maximize, RotateCw, Undo2, ZoomIn } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { paintStrokes, type Stroke } from '@/features/chat/components/scribble';
 
 const WIDTH = 1080;
 const HEIGHT = 1920;
@@ -35,7 +36,12 @@ function clamp(edit: PhotoEdit, image: HTMLImageElement): PhotoEdit {
 }
 
 /** The one drawing used for both the preview and the shared file, so they always match. */
-function draw(canvas: HTMLCanvasElement, image: HTMLImageElement, edit: PhotoEdit) {
+function draw(
+  canvas: HTMLCanvasElement,
+  image: HTMLImageElement,
+  edit: PhotoEdit,
+  strokes: Stroke[],
+) {
   const context = canvas.getContext('2d');
   if (!context) return;
   const sideways = edit.turns % 2 === 1;
@@ -49,6 +55,18 @@ function draw(canvas: HTMLCanvasElement, image: HTMLImageElement, edit: PhotoEdi
   context.rotate((edit.turns * Math.PI) / 2);
   context.scale(scale, scale);
   context.drawImage(image, -image.naturalWidth / 2, -image.naturalHeight / 2);
+  // Scribbles belong to the frame, not the picture: they stay put when the picture moves.
+  context.setTransform(1, 0, 0, 1, 0, 0);
+  paintStrokes(context, strokes, WIDTH, HEIGHT);
+}
+
+/** The zoom at which the picture covers the whole 9:16 frame, with nothing left empty. */
+function fillZoom(image: HTMLImageElement, turns: number): number {
+  const sideways = turns % 2 === 1;
+  const width = sideways ? image.naturalHeight : image.naturalWidth;
+  const height = sideways ? image.naturalWidth : image.naturalHeight;
+  const fit = Math.min(WIDTH / width, HEIGHT / height);
+  return Math.min(MAX_ZOOM, Math.max(WIDTH / width, HEIGHT / height) / fit);
 }
 
 const load = (url: string) =>
@@ -59,11 +77,15 @@ const load = (url: string) =>
     image.src = url;
   });
 
-export async function renderPhoto(url: string, edit: PhotoEdit): Promise<File> {
+export async function renderPhoto(
+  url: string,
+  edit: PhotoEdit,
+  strokes: Stroke[] = [],
+): Promise<File> {
   const canvas = document.createElement('canvas');
   canvas.width = WIDTH;
   canvas.height = HEIGHT;
-  draw(canvas, await load(url), edit);
+  draw(canvas, await load(url), edit, strokes);
   const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/jpeg', 0.92));
   if (!blob) throw new Error('That picture could not be edited');
   return new File([blob], 'story.jpg', { type: 'image/jpeg' });
@@ -75,11 +97,20 @@ export function PhotoEditor({
   edit,
   onChange,
   style,
+  strokes = [],
+  onStrokes,
+  drawing = false,
+  pen,
 }: {
   url: string;
   edit: PhotoEdit;
   onChange: (edit: PhotoEdit) => void;
   style?: CSSProperties;
+  strokes?: Stroke[];
+  onStrokes?: (strokes: Stroke[]) => void;
+  /** Scribble mode: dragging draws instead of moving the picture. */
+  drawing?: boolean;
+  pen?: { color: string; size: number };
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [image, setImage] = useState<HTMLImageElement>();
@@ -100,8 +131,8 @@ export function PhotoEditor({
 
   useEffect(() => {
     latest.current = edit;
-    if (canvas.current && image) draw(canvas.current, image, edit);
-  }, [image, edit]);
+    if (canvas.current && image) draw(canvas.current, image, edit, strokes);
+  }, [image, edit, strokes]);
 
   const change = useCallback(
     (next: PhotoEdit) => {
@@ -125,7 +156,20 @@ export function PhotoEditor({
     return () => el.removeEventListener('wheel', wheel);
   }, [change]);
 
+  const live = useRef<Stroke | null>(null);
+  const at = (event: React.PointerEvent<HTMLCanvasElement>): [number, number] => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    return [(event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height];
+  };
+
   const move = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    if (drawing) {
+      const stroke = live.current;
+      if (!stroke) return;
+      stroke.points = [...stroke.points, at(event)];
+      onStrokes?.([...strokes.slice(0, -1), { ...stroke }]);
+      return;
+    }
     const before = pointers.current.get(event.pointerId);
     if (!before) return;
     const point = { x: event.clientX, y: event.clientY };
@@ -145,7 +189,10 @@ export function PhotoEditor({
       });
     }
   };
-  const release = (event: React.PointerEvent) => pointers.current.delete(event.pointerId);
+  const release = (event: React.PointerEvent) => {
+    live.current = null;
+    pointers.current.delete(event.pointerId);
+  };
 
   return (
     <>
@@ -154,46 +201,79 @@ export function PhotoEditor({
         width={WIDTH}
         height={HEIGHT}
         role="img"
-        aria-label="Your story preview. Pinch or scroll to zoom, drag to move."
-        className="size-full cursor-grab touch-none active:cursor-grabbing"
+        aria-label={
+          drawing
+            ? 'Your story preview. Draw on it with your finger or mouse.'
+            : 'Your story preview. Pinch or scroll to zoom, drag to move.'
+        }
+        className={
+          drawing
+            ? 'size-full cursor-crosshair touch-none'
+            : 'size-full cursor-grab touch-none active:cursor-grabbing'
+        }
         style={style}
         onPointerDown={(event) => {
           event.currentTarget.setPointerCapture(event.pointerId);
+          if (drawing && pen && onStrokes) {
+            const first: Stroke = { color: pen.color, size: pen.size, points: [at(event)] };
+            live.current = first;
+            onStrokes([...strokes, first]);
+            return;
+          }
           pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
         }}
         onPointerMove={move}
         onPointerUp={release}
         onPointerCancel={release}
       />
-      <div className="absolute inset-x-2 bottom-2 flex items-center gap-2 rounded-full bg-black/60 px-3 py-1.5">
-        <ZoomIn className="size-4 shrink-0" />
-        <input
-          type="range"
-          aria-label="Zoom"
-          min={1}
-          max={MAX_ZOOM}
-          step={0.01}
-          value={edit.zoom}
-          onChange={(e) => change({ ...latest.current, zoom: Number(e.target.value) })}
-          className="min-w-0 flex-1 accent-white"
-        />
-        <button
-          type="button"
-          aria-label="Rotate"
-          onClick={() => change({ ...NO_EDIT, turns: latest.current.turns + 1 })}
-        >
-          <RotateCw className="size-4" />
-        </button>
-        <button
-          type="button"
-          aria-label="Reset"
-          disabled={!isEdited(edit)}
-          className="disabled:opacity-40"
-          onClick={() => change(NO_EDIT)}
-        >
-          <Undo2 className="size-4" />
-        </button>
-      </div>
+      {drawing ? null : (
+        <div className="absolute inset-x-2 bottom-2 flex items-center gap-2 rounded-full bg-black/60 px-3 py-1.5">
+          <ZoomIn className="size-4 shrink-0" />
+          <input
+            type="range"
+            aria-label="Zoom"
+            min={1}
+            max={MAX_ZOOM}
+            step={0.01}
+            value={edit.zoom}
+            onChange={(e) => change({ ...latest.current, zoom: Number(e.target.value) })}
+            className="min-w-0 flex-1 accent-white"
+          />
+          <button
+            type="button"
+            aria-label="Fill the screen"
+            title="Fill the screen"
+            disabled={!image}
+            className="disabled:opacity-40"
+            onClick={() =>
+              image &&
+              change({
+                ...NO_EDIT,
+                turns: latest.current.turns,
+                zoom: fillZoom(image, latest.current.turns),
+              })
+            }
+          >
+            <Maximize className="size-4" />
+          </button>
+          <button
+            type="button"
+            aria-label="Rotate"
+            onClick={() => change({ ...NO_EDIT, turns: latest.current.turns + 1 })}
+          >
+            <RotateCw className="size-4" />
+          </button>
+          <button
+            type="button"
+            aria-label="Reset"
+            disabled={!isEdited(edit)}
+            className="disabled:opacity-40"
+            onClick={() => change(NO_EDIT)}
+          >
+            <Undo2 className="size-4" />
+          </button>
+        </div>
+      )}
     </>
   );
 }
