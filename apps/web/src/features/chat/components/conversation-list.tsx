@@ -37,6 +37,7 @@ import { aiApi } from '../ai';
 import { useChatControls } from '../controls';
 import { useConversations } from '../api';
 import { keys } from '../cache';
+import { useDraft } from '../drafts';
 import { formatListTime, previewOf, titleOf } from '../format';
 import { BotResults, isAssistantChat, matchesAssistant, useBotSearch } from './bot-results';
 import { DeleteChatDialog } from './chat-controls';
@@ -64,6 +65,7 @@ function ConversationItem({
   const title = titleOf(conversation);
   const typing = typingIds && typingIds.length > 0;
   const unread = conversation.unreadCount;
+  const draft = useDraft(conversation.id);
 
   const fail = (error: unknown) => toast.error(errorMessage(error));
   return (
@@ -114,6 +116,13 @@ function ConversationItem({
                 <span className="inline-flex items-center gap-1.5">
                   typing <TypingDots />
                 </span>
+              ) : draft ? (
+                <>
+                  <span className="font-medium text-emerald-600 dark:text-emerald-400">
+                    Draft:{' '}
+                  </span>
+                  {draft}
+                </>
               ) : (
                 previewOf(conversation, me?.id)
               )}

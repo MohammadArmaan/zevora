@@ -3,6 +3,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, type ReactNode } from 'react';
+import { setDraftOwner } from './drafts';
 import { endSessionLocally, refreshSession } from '@/lib/auth/session';
 import { useAuthStore } from '@/stores/auth-store';
 import { useChatStore } from '@/stores/chat-store';
@@ -45,7 +46,13 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const subscribed = useRef(new Set<string>());
   const lastSync = useRef<string | undefined>(undefined);
-  const wantsAlerts = useMe().data?.profile.preferences.desktopNotifications;
+  const me = useMe().data;
+  const wantsAlerts = me?.profile.preferences.desktopNotifications;
+  const meId = me?.id;
+  // Tells the chat list which account's unsent drafts to show.
+  useEffect(() => {
+    if (meId) setDraftOwner(meId);
+  }, [meId]);
 
   // Re-registers on each visit, since browsers can drop a subscription at any time.
   useEffect(() => {

@@ -1,4 +1,6 @@
 import { authTokenResponseSchema, CSRF_HEADER } from '@zevora/contracts';
+import { clearAllDrafts } from '@/features/chat/drafts';
+import { queryPersister } from '@/lib/query-persist';
 import { useAuthStore } from '@/stores/auth-store';
 
 const CHANNEL = 'zevora-auth';
@@ -66,6 +68,8 @@ export function refreshSession(): Promise<string | null> {
         return result.token;
       }
       if (result.kind === 'invalid') {
+        void queryPersister.removeClient();
+        clearAllDrafts();
         useAuthStore.getState().clearSession();
         return null;
       }
@@ -92,6 +96,9 @@ export function acceptLogin(accessToken: string, expiresIn: number) {
 /** Ends the session locally and tells other tabs to do the same. */
 export function endSessionLocally(broadcast = true) {
   clearTimeout(refreshTimer);
+  // Nothing of this account may outlive it on a shared device.
+  void queryPersister.removeClient();
+  clearAllDrafts();
   useAuthStore.getState().clearSession();
   if (broadcast && typeof BroadcastChannel !== 'undefined') {
     const channel = new BroadcastChannel(CHANNEL);

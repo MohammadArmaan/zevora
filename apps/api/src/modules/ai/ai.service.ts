@@ -10,6 +10,7 @@ import {
   type MessageDto,
 } from '@zevora/contracts';
 import type { Bot, PrismaClient } from '@zevora/db';
+import { extractText, getDocumentProxy } from 'unpdf';
 import sharp from 'sharp';
 import { z } from 'zod';
 import type { Logger } from '../../infra/logger.js';
@@ -21,6 +22,7 @@ import type { RealtimeHub } from '../realtime/hub.js';
 import type { LlmProvider } from './llm.js';
 import {
   botPrompt,
+  DOCUMENT_RULE,
   PICTURE_RULE,
   privatePrompt,
   replyPrompt,
@@ -38,6 +40,10 @@ const REPLY_MAX_CHARS = 1_500;
 const BOT_REPLY_MAX_CHARS = 3_500;
 
 class PictureError extends Error {}
+class DocumentError extends Error {}
+
+const DOC_TEXT_MAX = 24_000;
+const TEXT_MIMES = /^(text\/|application\/(json|xml|csv))/;
 
 const suggestionsSchema = z.object({ suggestions: z.array(z.string()) });
 
@@ -71,7 +77,7 @@ export class AiService {
     // A picture may arrive with no words at all (the caption is optional).
     const text = message.body ?? '';
     if (!this.llm || !senderId) return;
-    if (!text && message.type !== 'IMAGE') return;
+    if (!text && message.type !== 'IMAGE' && message.type !== 'DOCUMENT') return;
     try {
       const settings = await this.settings(conversationId);
       // In a private chat with a bot or Zevora AI, every message gets an answer.
@@ -235,12 +241,24 @@ export class AiService {
       const system = bot
         ? botPrompt(bot) + (await this.catalogue(bot.id))
         : (solo ? privatePrompt : replyPrompt)(await this.tone(senderId));
-      const framed = picture ? `${system}\n${PICTURE_RULE}` : system;
+      const file = picture ? null : await this.document(message);
+      if (message.type === 'DOCUMENT' && !file) throw new DocumentError();
+      const framed = picture
+        ? `${system}\n${PICTURE_RULE}`
+        : file
+          ? `${system}\n${DOCUMENT_RULE}`
+          : system;
       answer = await this.llm!.generate({
         system: notes ? withChatNotes(framed, notes) : framed,
-        user: `<chat>\n${context.text}\n</chat>\n\nThe request to answer: ${
-          oneLine(body) || 'Look at the picture and tell me about it.'
-        }`,
+        user:
+          `<chat>\n${context.text}\n</chat>\n\n` +
+          (file
+            ? `<document name="${file.name.replace(/"/g, "'")}">\n${file.text}\n</document>\n\n`
+            : '') +
+          `The request to answer: ${
+            oneLine(body) ||
+            (file ? 'Summarise this document.' : 'Look at the picture and tell me about it.')
+          }`,
         ...(picture ? { images: [picture] } : {}),
         tier: 'smart',
         // Bots get more room: explanations and code need it.
@@ -252,7 +270,10 @@ export class AiService {
       answer =
         error instanceof PictureError
           ? 'I could not open that picture. Try sending it again.'
-          : 'My brain just buffered. Hit me again in a minute.';
+          : error instanceof DocumentError
+            ? 'I can read PDFs and text files (txt, csv, json, md) that contain real text. ' +
+              'This one is a scan, empty, or a type I cannot open.'
+            : 'My brain just buffered. Hit me again in a minute.';
     } finally {
       typing(false);
     }
@@ -300,6 +321,59 @@ export class AiService {
       return { mime: 'image/jpeg', base64: small.toString('base64') };
     } catch (error) {
       this.logger.warn({ err: error, messageId: message.id }, 'could not read the picture');
+      return null;
+    }
+  }
+
+  /**
+   * The document a request is about (sent with it, or replied to): its text, cut to a size the
+   * model can take. Reads PDFs and plain-text types; scans without text give nothing.
+   */
+  private async document(message: MessageDto): Promise<{ name: string; text: string } | null> {
+    if (!this.storage) return null;
+    try {
+      let messageId: string | null = message.type === 'DOCUMENT' ? message.id : null;
+      if (!messageId && message.replyToMessageId) {
+        const target = await this.prisma.message.findFirst({
+          where: {
+            id: message.replyToMessageId,
+            conversationId: message.conversationId,
+            type: 'DOCUMENT',
+            deletedForEveryone: false,
+          },
+          select: { id: true },
+        });
+        messageId = target?.id ?? null;
+      }
+      if (!messageId) return null;
+      const link = await this.prisma.messageAttachment.findFirst({
+        where: { messageId, asset: { kind: 'DOCUMENT', status: 'READY', deletedAt: null } },
+        orderBy: { position: 'asc' },
+        select: {
+          asset: {
+            select: { storageKey: true, fileName: true, declaredMime: true, detectedMime: true },
+          },
+        },
+      });
+      if (!link) return null;
+      const { asset } = link;
+      const mime = asset.detectedMime ?? asset.declaredMime;
+      const bytes = await this.storage.get(asset.storageKey);
+      let text = '';
+      if (mime === 'application/pdf') {
+        const pdf = await getDocumentProxy(new Uint8Array(bytes));
+        text = (await extractText(pdf, { mergePages: true })).text;
+      } else if (TEXT_MIMES.test(mime)) {
+        text = bytes.toString('utf8');
+      }
+      text = text
+        .replace(/[ \t]+\n/g, '\n')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+      if (!text) return null;
+      return { name: asset.fileName ?? 'document', text: text.slice(0, DOC_TEXT_MAX) };
+    } catch (error) {
+      this.logger.warn({ err: error, messageId: message.id }, 'could not read the document');
       return null;
     }
   }

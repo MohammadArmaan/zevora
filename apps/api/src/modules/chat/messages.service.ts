@@ -116,8 +116,11 @@ export class MessagesService {
       const dto = await toMessageDto(stored.message, this.storage);
       await this.publish(stored.conversationType, dto, userId);
       if (input.type === 'TEXT') this.scheduleLinkPreview(dto.id, dto.body);
-      // Pictures can be asked about too ("how many calories is this?").
-      if ((input.type === 'TEXT' || input.type === 'IMAGE') && !story?.reaction) {
+      // Pictures and documents can be asked about too ("how many calories is this?").
+      if (
+        (input.type === 'TEXT' || input.type === 'IMAGE' || input.type === 'DOCUMENT') &&
+        !story?.reaction
+      ) {
         void this.assistant?.(dto);
       }
       return { message: dto, duplicate: false };

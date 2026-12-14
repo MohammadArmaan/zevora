@@ -136,6 +136,55 @@ describe.skipIf(!integrationEnabled)('Zevora AI', () => {
     expect(calls[2]!.images).toHaveLength(1);
   });
 
+  it('reads a PDF or text file it is asked about', async () => {
+    const { ada, chat } = await setup();
+    const objects = [
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+      '<< /Length 56 >>\nstream\nBT /F1 14 Tf 20 100 Td (Keyboard total 4200 rupees) Tj ET\nendstream',
+      '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    ];
+    let pdf = '%PDF-1.4\n';
+    const offsets: number[] = [];
+    objects.forEach((body, i) => {
+      offsets.push(pdf.length);
+      pdf += `${i + 1} 0 obj\n${body}\nendobj\n`;
+    });
+    const xref = pdf.length;
+    pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+    for (const o of offsets) pdf += `${String(o).padStart(10, '0')} 00000 n \n`;
+    pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+
+    const sendFile = async (data: Buffer, name: string, mime: string, body: string) => {
+      const attachment = await request(ctx.app)
+        .post(`/api/v1/conversations/${chat.id}/attachments`)
+        .set(ada.auth)
+        .attach('file', data, { filename: name, contentType: mime })
+        .expect(201);
+      await request(ctx.app)
+        .post(`/api/v1/conversations/${chat.id}/messages`)
+        .set(ada.auth)
+        .send({
+          clientMessageId: crypto.randomUUID(),
+          type: 'DOCUMENT',
+          attachmentIds: [attachment.body.attachment.id],
+          body,
+        })
+        .expect(201);
+      await settle();
+    };
+
+    await sendFile(Buffer.from(pdf), 'Invoice-19.pdf', 'application/pdf', '@zevora total spent?');
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.user).toContain('Keyboard total 4200 rupees');
+    expect(calls[0]!.system).toContain('document');
+
+    await sendFile(Buffer.from('item,price\npen,10'), 'a.csv', 'text/csv', '@zevora sum it');
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.user).toContain('pen,10');
+  });
+
   it('suggests, summarises, and obeys the per-chat switch', async () => {
     const { ada, bob, chat } = await setup();
     await sendVia(ctx, ada, chat.id, 'dinner at 8?').expect(201);

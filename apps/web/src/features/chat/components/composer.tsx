@@ -44,6 +44,7 @@ import {
   stageFile,
   type StagedFile,
 } from '../actions';
+import { getDraft, saveDraft, setDraftOwner } from '../drafts';
 import { checkFile, formatBytes } from '../media';
 import { SuggestButton } from './ai-tools';
 import { CameraDialog } from './camera-studio';
@@ -85,7 +86,8 @@ export function Composer({
   const setReplyTarget = useChatStore((s) => s.setReplyTarget);
   const setEditTarget = useChatStore((s) => s.setEditTarget);
 
-  const [text, setText] = useState('');
+  const [text, setText] = useState(() => getDraft(conversationId));
+  const [draftFor, setDraftFor] = useState(conversationId);
   const [caret, setCaret] = useState(0);
   const [pickIndex, setPickIndex] = useState(0);
   const [mentionsClosed, setMentionsClosed] = useState(false);
@@ -108,12 +110,31 @@ export function Composer({
 
   // Starting an edit loads that message into the box; cancelling clears it. (Adjusting state
   // while rendering, keyed on the edit target, avoids an effect that would re-render twice.)
+  // Signed in (or switched account): load that account's draft for this chat.
+  const [draftOwner, setOwnerSeen] = useState(me?.id);
+  if (me?.id !== draftOwner) {
+    setOwnerSeen(me?.id);
+    if (me) {
+      setDraftOwner(me.id, false);
+      setText((current) => current || getDraft(conversationId));
+    }
+  }
+  // Another chat: load whatever was left unsent there (state adjusted while rendering).
+  if (conversationId !== draftFor) {
+    setDraftFor(conversationId);
+    setText(getDraft(conversationId));
+  }
   const [loadedEditId, setLoadedEditId] = useState<string | undefined>();
   if (editTarget?.id !== loadedEditId) {
     setLoadedEditId(editTarget?.id);
     setText(editTarget?.body ?? '');
   }
 
+  // The draft follows the box: kept while typing, gone once sent or emptied. An edit in
+  // progress is not a draft.
+  useEffect(() => {
+    if (!editTarget && draftFor === conversationId) saveDraft(conversationId, text);
+  }, [text, editTarget, draftFor, conversationId]);
   const stopTyping = () => {
     clearTimeout(idleTimer.current);
     if (lastTypingEmit.current) sendTyping(conversationId, false);
