@@ -13,6 +13,8 @@ export const userSummarySchema = z.object({
   avatarUrl: z.string().nullable(),
   about: z.string().nullable().default(null),
   motto: z.string().nullable().default(null),
+  /** When they joined Zevora. */
+  memberSince: z.string().nullable().default(null),
 });
 export type UserSummary = z.infer<typeof userSummarySchema>;
 

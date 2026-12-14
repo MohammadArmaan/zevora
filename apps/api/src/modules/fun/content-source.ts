@@ -1,4 +1,4 @@
-import type { Gif, MemeTemplate } from '@zevora/contracts';
+import type { Gif, MemePost, MemeTemplate } from '@zevora/contracts';
 import { z } from 'zod';
 import { AppError } from '../../lib/app-error.js';
 
@@ -12,6 +12,9 @@ export interface ContentSource {
   readonly hasGifs: boolean;
   memes(): Promise<MemeTemplate[]>;
   memeImage(id: string): Promise<RemoteFile>;
+  /** Ready-made memes from a community, or reaction GIFs from "reactiongifs". */
+  feed(community: string): Promise<MemePost[]>;
+  feedImage(id: string): Promise<RemoteFile>;
   gifs(query: string): Promise<Gif[]>;
   gifFile(id: string): Promise<RemoteFile>;
 }
@@ -40,6 +43,21 @@ const giphyItem = z.object({
   images: z.object({ fixed_width: image, downsized: image }),
 });
 
+const redditSchema = z.object({
+  memes: z.array(
+    z.object({
+      title: z.string(),
+      url: z.string(),
+      subreddit: z.string(),
+      nsfw: z.boolean().default(false),
+      spoiler: z.boolean().default(false),
+    }),
+  ),
+});
+/** Only pictures hosted by Reddit itself, named like "abc123.jpg". */
+const FEED_FILE = /^[A-Za-z0-9]{6,20}\.(jpe?g|png|gif)$/i;
+const FEED_CACHE_MS = 10 * 60 * 1000;
+
 const unavailable = () => new AppError('SERVICE_UNAVAILABLE', 'Could not reach the meme service');
 
 async function getJson(url: string): Promise<unknown> {
@@ -63,11 +81,37 @@ async function download(url: string, host: RegExp): Promise<RemoteFile> {
 /** Popular meme templates from Imgflip (no key), GIF search from GIPHY (free key). */
 export class WebContentSource implements ContentSource {
   private cache: { at: number; items: Array<MemeTemplate> } | undefined;
+  private readonly feeds = new Map<string, { at: number; items: MemePost[] }>();
 
   constructor(private readonly giphyKey: string | undefined) {}
 
+  /** Without a GIPHY key there are still reaction GIFs, just no searching by topic. */
   get hasGifs() {
-    return !!this.giphyKey;
+    return true;
+  }
+
+  async feed(community: string): Promise<MemePost[]> {
+    const cached = this.feeds.get(community);
+    if (cached && Date.now() - cached.at < FEED_CACHE_MS) return cached.items;
+    // Community names are chosen from a fixed list by the routes; this is a second check.
+    if (!/^[A-Za-z0-9_]{2,30}$/.test(community)) throw unavailable();
+    const { memes } = redditSchema.parse(
+      await getJson(`https://meme-api.com/gimme/${community}/40`),
+    );
+    const items = memes.flatMap((m) => {
+      const file = /^https:\/\/i\.redd\.it\/([A-Za-z0-9]+\.[a-z]+)$/i.exec(m.url)?.[1];
+      if (!file || !FEED_FILE.test(file) || m.nsfw || m.spoiler) return [];
+      return [
+        { id: file, title: m.title.slice(0, 120), subreddit: m.subreddit, previewUrl: m.url },
+      ];
+    });
+    this.feeds.set(community, { at: Date.now(), items });
+    return items;
+  }
+
+  async feedImage(id: string): Promise<RemoteFile> {
+    if (!FEED_FILE.test(id)) throw new AppError('NOT_FOUND', 'Meme not found');
+    return download(`https://i.redd.it/${id}`, /^i\.redd\.it$/);
   }
 
   async memes(): Promise<MemeTemplate[]> {
@@ -85,7 +129,14 @@ export class WebContentSource implements ContentSource {
   }
 
   async gifs(query: string): Promise<Gif[]> {
-    if (!this.giphyKey) return [];
+    if (!this.giphyKey) {
+      const needle = query.toLowerCase();
+      const all = await this.feed('reactiongifs');
+      const found = needle ? all.filter((g) => g.title.toLowerCase().includes(needle)) : all;
+      return (found.length > 0 ? found : all)
+        .filter((g) => g.id.toLowerCase().endsWith('.gif'))
+        .map((g) => ({ id: g.id, title: g.title, previewUrl: g.previewUrl }));
+    }
     const url = new URL(`https://api.giphy.com/v1/gifs/${query ? 'search' : 'trending'}`);
     url.search = new URLSearchParams({
       api_key: this.giphyKey,
@@ -98,6 +149,7 @@ export class WebContentSource implements ContentSource {
   }
 
   async gifFile(id: string): Promise<RemoteFile> {
+    if (id.includes('.')) return this.feedImage(id);
     if (!this.giphyKey || !/^[A-Za-z0-9]{1,64}$/.test(id)) {
       throw new AppError('NOT_FOUND', 'GIF not found');
     }

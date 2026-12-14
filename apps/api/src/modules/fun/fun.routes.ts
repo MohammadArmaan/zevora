@@ -1,6 +1,7 @@
 import {
   STICKER_UPLOAD_MAX_BYTES,
   gifQuerySchema,
+  memeFeedQuerySchema,
   stickerFromMessageInputSchema,
 } from '@zevora/contracts';
 import { Router, type RequestHandler, type Response } from 'express';
@@ -59,6 +60,13 @@ export function funRouter({
   });
   router.get('/fun/memes/:id/image', browse, async (req, res) => {
     sendFile(res, await content.memeImage(String(req.params.id)));
+  });
+  router.get('/fun/meme-feed', browse, async (req, res) => {
+    const { sub } = parse(memeFeedQuerySchema, req.query);
+    res.json({ items: await content.feed(sub) });
+  });
+  router.get('/fun/meme-feed/:id/image', browse, async (req, res) => {
+    sendFile(res, await content.feedImage(String(req.params.id)));
   });
   router.get('/fun/gifs', browse, async (req, res) => {
     const { q } = parse(gifQuerySchema, req.query);

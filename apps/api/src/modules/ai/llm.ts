@@ -9,6 +9,8 @@ export interface LlmRequest {
   maxTokens: number;
   temperature: number;
   json?: boolean;
+  /** Pictures for the model to look at (JPEG, already small). Needs a vision model. */
+  images?: Array<{ mime: string; base64: string }>;
 }
 
 /** The only thing feature code knows about the model vendor. */
@@ -24,9 +26,26 @@ export class GroqProvider implements LlmProvider {
     private readonly apiKey: string,
     private readonly models: Record<LlmRequest['tier'], string>,
     private readonly logger: Logger,
+    private readonly visionModel?: string,
   ) {}
 
   async generate(request: LlmRequest): Promise<string> {
+    if (request.images?.length) {
+      // Only the vision model can read pictures, so there is no other model to fall back to.
+      if (!this.visionModel) {
+        throw new AppError('AI_UNAVAILABLE', 'Zevora AI cannot look at pictures on this server.');
+      }
+      try {
+        const text = await this.call(this.visionModel, request);
+        if (text) return text;
+      } catch (error) {
+        this.logger.warn({ err: error, model: this.visionModel }, 'vision call failed');
+      }
+      throw new AppError(
+        'AI_UNAVAILABLE',
+        'Zevora AI could not look at that picture. Try again in a minute.',
+      );
+    }
     const preferred = this.models[request.tier];
     // Free-tier quotas are per model, so the other one often still has room.
     const backup = this.models[request.tier === 'smart' ? 'fast' : 'smart'];
@@ -59,7 +78,18 @@ export class GroqProvider implements LlmProvider {
         ...(request.json ? { response_format: { type: 'json_object' } } : {}),
         messages: [
           { role: 'system', content: request.system },
-          { role: 'user', content: request.user },
+          {
+            role: 'user',
+            content: request.images?.length
+              ? [
+                  { type: 'text', text: request.user },
+                  ...request.images.map((image) => ({
+                    type: 'image_url',
+                    image_url: { url: `data:${image.mime};base64,${image.base64}` },
+                  })),
+                ]
+              : request.user,
+          },
         ],
       }),
     });

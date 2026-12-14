@@ -14,12 +14,21 @@ import {
 } from '@/components/ui/dialog';
 import { AccentPicker, WallpaperPicker } from '@/features/settings/pickers';
 import { errorMessage } from '@/lib/api/errors';
+import { cn } from '@/lib/utils';
 import { wallpaperStyle } from '@/lib/wallpapers';
+import { useChatStore } from '@/stores/chat-store';
+import { formatLastSeen } from '../format';
 import { useSetChatAppearance } from '../api';
 import { checkFile, uploadAttachment } from '../media';
 import { ContactControls } from './contact-controls';
 import { GroupInfo } from './group-info';
 import { UserAvatar } from './user-avatar';
+
+const joinedFmt = new Intl.DateTimeFormat(undefined, {
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+});
 
 /** Changes how this chat looks for you only. Every choice saves immediately. */
 export function ChatAppearanceDialog({
@@ -159,6 +168,8 @@ export function ChatInfoDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const peer = conversation.peer;
+  const presence = useChatStore((st) => (peer ? st.presence[peer.id] : undefined));
+  const online = presence?.state === 'online';
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
@@ -179,8 +190,34 @@ export function ChatInfoDialog({
             {peer.username ? (
               <p className="text-sm text-muted-foreground">@{peer.username}</p>
             ) : null}
-            {peer.motto ? <p className="mt-2 text-sm font-medium italic">“{peer.motto}”</p> : null}
-            {peer.about ? <p className="mt-2 text-sm text-muted-foreground">{peer.about}</p> : null}
+            <p
+              className={cn(
+                'mt-1 flex items-center gap-1.5 text-sm font-medium',
+                online ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted-foreground',
+              )}
+            >
+              <span
+                aria-hidden
+                className={cn(
+                  'size-2 rounded-full',
+                  online ? 'bg-emerald-500' : 'bg-muted-foreground/50',
+                )}
+              />
+              {online ? 'Online now' : formatLastSeen(presence?.lastSeenAt)}
+            </p>
+            {peer.motto ? <p className="mt-3 text-sm font-medium italic">“{peer.motto}”</p> : null}
+            <dl className="mt-3 grid w-full gap-2 rounded-2xl border bg-muted/40 p-3 text-left text-sm">
+              <div>
+                <dt className="text-xs font-semibold text-muted-foreground">About</dt>
+                <dd>{peer.about || 'Hey there! I am using Zevora.'}</dd>
+              </div>
+              {peer.memberSince ? (
+                <div>
+                  <dt className="text-xs font-semibold text-muted-foreground">On Zevora since</dt>
+                  <dd>{joinedFmt.format(new Date(peer.memberSince))}</dd>
+                </div>
+              ) : null}
+            </dl>
             {conversation.contact?.alias ? (
               <p className="text-xs text-muted-foreground">
                 Their name: {conversation.contact.realName}

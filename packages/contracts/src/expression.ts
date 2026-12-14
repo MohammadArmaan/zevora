@@ -30,6 +30,25 @@ export const memeTemplateSchema = z.object({
 export type MemeTemplate = z.infer<typeof memeTemplateSchema>;
 export const memeListSchema = z.object({ items: z.array(memeTemplateSchema) });
 
+/** Ready-made memes, grouped by where they come from. */
+export const MEME_FEEDS = [
+  'memes',
+  'dankmemes',
+  'wholesomememes',
+  'ProgrammerHumor',
+  'IndianDankMemes',
+  'me_irl',
+] as const;
+export const memeFeedQuerySchema = z.object({ sub: z.enum(MEME_FEEDS).default('memes') });
+export const memePostSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  subreddit: z.string(),
+  previewUrl: z.string(),
+});
+export type MemePost = z.infer<typeof memePostSchema>;
+export const memeFeedSchema = z.object({ items: z.array(memePostSchema) });
+
 export const gifSchema = z.object({ id: z.string(), title: z.string(), previewUrl: z.string() });
 export type Gif = z.infer<typeof gifSchema>;
 export const gifListSchema = z.object({

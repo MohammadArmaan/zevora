@@ -115,9 +115,10 @@ export class MessagesService {
       });
       const dto = await toMessageDto(stored.message, this.storage);
       await this.publish(stored.conversationType, dto, userId);
-      if (input.type === 'TEXT') {
-        this.scheduleLinkPreview(dto.id, dto.body);
-        if (!story?.reaction) void this.assistant?.(dto);
+      if (input.type === 'TEXT') this.scheduleLinkPreview(dto.id, dto.body);
+      // Pictures can be asked about too ("how many calories is this?").
+      if ((input.type === 'TEXT' || input.type === 'IMAGE') && !story?.reaction) {
+        void this.assistant?.(dto);
       }
       return { message: dto, duplicate: false };
     } catch (error) {

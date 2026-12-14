@@ -14,6 +14,7 @@ import {
   Pencil,
   Reply,
   SmilePlus,
+  Sparkles,
   Sticker,
   Trash2,
 } from 'lucide-react';
@@ -38,7 +39,7 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { errorMessage } from '@/lib/api/errors';
 import { cn } from '@/lib/utils';
-import { deleteMessage, reactToMessage } from '../actions';
+import { deleteMessage, reactToMessage, sendMessage } from '../actions';
 import { funApi } from '../fun';
 import { EmojiPicker } from './emoji-picker';
 import { saveAttachment } from './message-media';
@@ -159,6 +160,21 @@ export function MessageActions({
           <DropdownMenuItem onSelect={() => handlers.onReply(message)}>
             <Reply /> Reply
           </DropdownMenuItem>
+          {message.type === 'IMAGE' && !message.deletedForEveryone ? (
+            <DropdownMenuItem
+              onSelect={() => {
+                // Zevora AI looks at the picture the question replies to.
+                void sendMessage(
+                  queryClient,
+                  message.conversationId,
+                  '@zevora What is in this photo? If it is food, estimate the calories.',
+                  { replyToMessageId: message.id },
+                );
+              }}
+            >
+              <Sparkles /> Ask Zevora about this photo
+            </DropdownMenuItem>
+          ) : null}
           {message.body ? (
             <DropdownMenuItem
               onSelect={() => {

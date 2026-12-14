@@ -1,4 +1,5 @@
 import { ASSISTANT_MENTION } from '@zevora/contracts';
+import sharp from 'sharp';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { direct, makeUser, sendVia, type ChatUser } from '../../__tests__/chat.js';
@@ -68,6 +69,71 @@ describe.skipIf(!integrationEnabled)('Zevora AI', () => {
       request(ctx.app).delete(`/api/v1/messages/${reply.id}?scope=everyone`).set(user.auth);
     expect((await remove(bob)).status).toBe(404);
     expect((await remove(ada)).status).toBeLessThan(300);
+  });
+
+  it('looks at a picture when asked, and in a private chat with Zevora AI', async () => {
+    const { ada, bob, chat } = await setup();
+    const picture = await sharp({
+      create: { width: 64, height: 48, channels: 3, background: '#cc8844' },
+    })
+      .png()
+      .toBuffer();
+    const attach = async (user: ChatUser, conversationId: string) =>
+      (
+        await request(ctx.app)
+          .post(`/api/v1/conversations/${conversationId}/attachments`)
+          .set(user.auth)
+          .attach('file', picture, 'dish.png')
+          .expect(201)
+      ).body.attachment.id as string;
+    const sendPicture = async (user: ChatUser, conversationId: string, body?: string) =>
+      request(ctx.app)
+        .post(`/api/v1/conversations/${conversationId}/messages`)
+        .set(user.auth)
+        .send({
+          clientMessageId: crypto.randomUUID(),
+          type: 'IMAGE',
+          attachmentIds: [await attach(user, conversationId)],
+          ...(body ? { body } : {}),
+        })
+        .expect(201);
+
+    // A picture with no mention is left alone.
+    await sendPicture(ada, chat.id);
+    await settle();
+    expect(calls).toHaveLength(0);
+
+    // Asked about, it is sent to the model, which also gets the calorie guidance.
+    await sendPicture(ada, chat.id, '@zevora how many calories is this?');
+    await settle();
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.images).toHaveLength(1);
+    expect(calls[0]!.images![0]!.mime).toBe('image/jpeg');
+    expect(calls[0]!.system).toContain('calorie');
+    expect((await history(bob, chat.id)).at(-1)).toMatchObject({ body: 'roasted', senderId: null });
+
+    // Replying to someone's picture with "@zevora what is this?" works too.
+    const shown = await sendPicture(bob, chat.id);
+    await request(ctx.app)
+      .post(`/api/v1/conversations/${chat.id}/messages`)
+      .set(ada.auth)
+      .send({
+        clientMessageId: crypto.randomUUID(),
+        body: '@zevora what is this?',
+        replyToMessageId: (shown.body as { message: { id: string } }).message.id,
+      })
+      .expect(201);
+    await settle();
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.images).toHaveLength(1);
+
+    // In the private chat every picture gets an answer.
+    const mine = (await request(ctx.app).post('/api/v1/ai/chat').set(ada.auth).expect(200))
+      .body as { id: string };
+    await sendPicture(ada, mine.id);
+    await settle();
+    expect(calls).toHaveLength(3);
+    expect(calls[2]!.images).toHaveLength(1);
   });
 
   it('suggests, summarises, and obeys the per-chat switch', async () => {

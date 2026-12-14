@@ -83,6 +83,7 @@ export async function toMessageDto(
 export interface UserWithProfile {
   id: string;
   username: string | null;
+  createdAt?: Date;
   profile: {
     displayName: string;
     about: string | null;
@@ -109,6 +110,7 @@ export async function toUserSummary(
           : null,
     about: user.profile?.about ?? null,
     motto: user.profile?.motto ?? null,
+    memberSince: user.createdAt?.toISOString() ?? null,
   };
 }
 

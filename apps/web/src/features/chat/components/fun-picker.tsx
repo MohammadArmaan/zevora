@@ -1,6 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { MEME_FEEDS } from '@zevora/contracts';
 import { Loader2, Plus, Sticker, Trash2 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -101,7 +102,7 @@ export function Gifs({ onSend }: { onSend: (id: string) => void }) {
     <div className="grid gap-2">
       <Input
         aria-label="Search GIFs"
-        placeholder="Search GIPHY, then press Enter"
+        placeholder="Search GIFs, then press Enter"
         value={search}
         onChange={(e) => setSearch(e.target.value)}
         onKeyDown={(e) => {
@@ -131,7 +132,76 @@ export function Gifs({ onSend }: { onSend: (id: string) => void }) {
           </button>
         ))}
       </div>
-      <p className="text-right text-[10px] text-muted-foreground">Powered by GIPHY</p>
+      <p className="text-right text-[10px] text-muted-foreground">GIFs from GIPHY and Reddit</p>
+    </div>
+  );
+}
+
+const FEED_LABELS: Record<(typeof MEME_FEEDS)[number], string> = {
+  memes: 'Trending',
+  dankmemes: 'Dank',
+  wholesomememes: 'Wholesome',
+  ProgrammerHumor: 'Coding',
+  IndianDankMemes: 'Indian',
+  me_irl: 'Relatable',
+};
+
+/** Fresh ready-made memes from the internet, one tap to send. */
+function MemeFeed({ onSend }: { onSend: (id: string) => void }) {
+  const [sub, setSub] = useState<(typeof MEME_FEEDS)[number]>('memes');
+  const feed = useQuery({
+    queryKey: ['meme-feed', sub],
+    queryFn: () => funApi.memeFeed(sub),
+    staleTime: 5 * 60_000,
+  });
+  return (
+    <div className="grid gap-2">
+      <div className="scroll-slim flex gap-1 overflow-x-auto pb-1">
+        {MEME_FEEDS.map((name) => (
+          <button
+            key={name}
+            type="button"
+            aria-pressed={sub === name}
+            onClick={() => setSub(name)}
+            className={cn(
+              'shrink-0 rounded-full border px-2.5 py-0.5 text-xs font-medium',
+              sub === name
+                ? 'border-primary bg-primary text-primary-foreground'
+                : 'hover:bg-accent',
+            )}
+          >
+            {FEED_LABELS[name]}
+          </button>
+        ))}
+      </div>
+      {feed.isPending ? <Loader2 className="size-5 animate-spin" /> : null}
+      {feed.isError ? (
+        <p className="text-xs text-destructive">
+          Could not load memes right now. {errorMessage(feed.error)}
+        </p>
+      ) : null}
+      <div className="scroll-slim grid max-h-64 grid-cols-2 gap-1 overflow-y-auto">
+        {feed.data?.items.map((meme) => (
+          <button
+            key={meme.id}
+            type="button"
+            onClick={() => onSend(meme.id)}
+            aria-label={meme.title || 'Meme'}
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={meme.previewUrl}
+              alt=""
+              loading="lazy"
+              referrerPolicy="no-referrer"
+              className="w-full rounded-lg"
+            />
+          </button>
+        ))}
+      </div>
+      <p className="text-[10px] text-muted-foreground">
+        Memes are shared by people on Reddit and are not checked by Zevora.
+      </p>
     </div>
   );
 }
@@ -149,7 +219,7 @@ export function FunPicker({
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [memes, setMemes] = useState(false);
-  const [tab, setTab] = useState<'stickers' | 'gifs'>('stickers');
+  const [tab, setTab] = useState<'stickers' | 'gifs' | 'memes'>('stickers');
 
   const done = () => {
     setOpen(false);
@@ -171,7 +241,7 @@ export function FunPicker({
         </PopoverTrigger>
         <PopoverContent side="top" align="start" className="grid w-80 gap-2 p-2">
           <div className="flex gap-1">
-            {(['stickers', 'gifs'] as const).map((name) => (
+            {(['stickers', 'gifs', 'memes'] as const).map((name) => (
               <button
                 key={name}
                 type="button"
@@ -182,7 +252,7 @@ export function FunPicker({
                   tab === name ? 'bg-primary text-primary-foreground' : 'hover:bg-accent',
                 )}
               >
-                {name === 'gifs' ? 'GIFs' : 'Stickers'}
+                {name === 'gifs' ? 'GIFs' : name === 'memes' ? 'Memes' : 'Stickers'}
               </button>
             ))}
             <button
@@ -193,7 +263,7 @@ export function FunPicker({
               }}
               className="rounded-full px-3 py-1 text-sm font-medium hover:bg-accent"
             >
-              Memes
+              Make one
             </button>
           </div>
           {tab === 'stickers' ? (
@@ -201,6 +271,18 @@ export function FunPicker({
               onSend={(id) => {
                 done();
                 sendSticker(queryClient, conversationId, id, replyToMessageId).catch(failed);
+              }}
+            />
+          ) : tab === 'memes' ? (
+            <MemeFeed
+              onSend={(id) => {
+                done();
+                funApi
+                  .memeFeedFile(id)
+                  .then((data) =>
+                    sendPicture(queryClient, conversationId, data, `meme-${id}`, replyToMessageId),
+                  )
+                  .catch(failed);
               }}
             />
           ) : (

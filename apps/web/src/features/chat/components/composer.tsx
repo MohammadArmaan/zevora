@@ -66,6 +66,7 @@ const ASSISTANT: UserSummary = {
   avatarUrl: null,
   about: null,
   motto: null,
+  memberSince: null,
 };
 
 export function Composer({

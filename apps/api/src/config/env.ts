@@ -90,6 +90,11 @@ const envSchema = z.object({
   AI_MODEL_DEFAULT: z.preprocess(blankAsUndefined, z.string().default('openai/gpt-oss-120b')),
   AI_MODEL_FAST: z.preprocess(blankAsUndefined, z.string().default('openai/gpt-oss-20b')),
   /** Speech-to-text, used for call notes. */
+  /** Reads pictures people send to Zevora AI. Only Groq's Llama 4 models accept images. */
+  AI_MODEL_VISION: z.preprocess(
+    blankAsUndefined,
+    z.string().default('meta-llama/llama-4-scout-17b-16e-instruct'),
+  ),
   AI_MODEL_STT: z.preprocess(blankAsUndefined, z.string().default('whisper-large-v3-turbo')),
 
   /** Free key from developers.giphy.com; unset = no GIF search. */

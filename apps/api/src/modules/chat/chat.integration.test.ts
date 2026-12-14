@@ -38,6 +38,7 @@ describe.skipIf(!integrationEnabled)('conversations & messages (REST)', () => {
           avatarUrl: null,
           about: null,
           motto: null,
+          memberSince: expect.any(String),
         },
       ]);
       // No prefix / fuzzy matching, and no email lookups: the directory can't be browsed.

@@ -229,6 +229,7 @@ export async function createContainer(
           env.GROQ_API_KEY,
           { smart: env.AI_MODEL_DEFAULT, fast: env.AI_MODEL_FAST },
           logger,
+          env.AI_MODEL_VISION,
         )
       : undefined);
   const entitlements = new EntitlementsService(prisma, redis);
@@ -258,7 +259,7 @@ export async function createContainer(
     logger,
   );
   const sales = new SalesService(prisma);
-  const ai = new AiService(prisma, conversations, messages, hub, aiGate, llm, logger);
+  const ai = new AiService(prisma, conversations, messages, hub, aiGate, llm, logger, storage);
   const autoReply = new AutoReplyService(
     redis,
     prisma,

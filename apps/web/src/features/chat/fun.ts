@@ -1,5 +1,6 @@
 import {
   gifListSchema,
+  memeFeedSchema,
   memeListSchema,
   messageDtoSchema,
   stickerListSchema,
@@ -21,6 +22,9 @@ export const funApi = {
     api('/stickers/from-message', { method: 'POST', body: { messageId } }),
   removeSticker: (id: string) => api(`/stickers/${id}`, { method: 'DELETE' }),
   memes: () => api('/fun/memes', { schema: memeListSchema }),
+  memeFeed: (sub: string) =>
+    api(`/fun/meme-feed?sub=${encodeURIComponent(sub)}`, { schema: memeFeedSchema }),
+  memeFeedFile: (id: string) => apiBlob(`/fun/meme-feed/${id}/image`),
   memeImage: (id: string) => apiBlob(`/fun/memes/${id}/image`),
   gifs: (q: string) => api(`/fun/gifs?q=${encodeURIComponent(q)}`, { schema: gifListSchema }),
   gifFile: (id: string) => apiBlob(`/fun/gifs/${id}/file`),

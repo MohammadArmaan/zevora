@@ -1,0 +1,56 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { WebContentSource } from './content-source.js';
+
+const post = (over: Record<string, unknown>) => ({
+  title: 'A meme',
+  url: 'https://i.redd.it/abc123xy.jpg',
+  subreddit: 'memes',
+  nsfw: false,
+  spoiler: false,
+  ...over,
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('meme feed', () => {
+  it('keeps only safe pictures hosted by Reddit, and finds GIFs without a GIPHY key', async () => {
+    const fetchMock = vi.fn(() =>
+      Promise.resolve(
+        Response.json({
+          memes: [
+            post({}),
+            post({ url: 'https://i.redd.it/loop123456.gif', title: 'dancing cat' }),
+            post({ nsfw: true, url: 'https://i.redd.it/naughty123.jpg' }),
+            post({ spoiler: true, url: 'https://i.redd.it/spoiled123.jpg' }),
+            post({ url: 'https://evil.example/x.jpg' }),
+            post({ url: 'https://i.redd.it/../../etc.jpg' }),
+          ],
+        }),
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const source = new WebContentSource(undefined);
+
+    const feed = await source.feed('memes');
+    expect(feed.map((m) => m.id)).toEqual(['abc123xy.jpg', 'loop123456.gif']);
+
+    // Cached: a second look does not ask again.
+    await source.feed('memes');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    const gifs = await source.gifs('cat');
+    expect(gifs).toEqual([
+      {
+        id: 'loop123456.gif',
+        title: 'dancing cat',
+        previewUrl: 'https://i.redd.it/loop123456.gif',
+      },
+    ]);
+  });
+
+  it('refuses to download anything that is not a plain Reddit picture name', async () => {
+    const source = new WebContentSource(undefined);
+    await expect(source.feedImage('../secret')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(source.feedImage('a.jpg')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+});

@@ -10,8 +10,10 @@ import {
   type MessageDto,
 } from '@zevora/contracts';
 import type { Bot, PrismaClient } from '@zevora/db';
+import sharp from 'sharp';
 import { z } from 'zod';
 import type { Logger } from '../../infra/logger.js';
+import type { ObjectStorage } from '../../infra/storage.js';
 import { AppError } from '../../lib/app-error.js';
 import type { ChatSettings, ConversationsService } from '../chat/conversations.service.js';
 import type { MessagesService } from '../chat/messages.service.js';
@@ -19,6 +21,7 @@ import type { RealtimeHub } from '../realtime/hub.js';
 import type { LlmProvider } from './llm.js';
 import {
   botPrompt,
+  PICTURE_RULE,
   privatePrompt,
   replyPrompt,
   suggestPrompt,
@@ -33,6 +36,8 @@ const SUMMARY_CONTEXT = { messages: 300, chars: 14_000 };
 const SUGGEST_CONTEXT = { messages: 15, chars: 3_000 };
 const REPLY_MAX_CHARS = 1_500;
 const BOT_REPLY_MAX_CHARS = 3_500;
+
+class PictureError extends Error {}
 
 const suggestionsSchema = z.object({ suggestions: z.array(z.string()) });
 
@@ -54,26 +59,31 @@ export class AiService {
     private readonly gate: AiGate,
     private readonly llm: LlmProvider | undefined,
     private readonly logger: Logger,
+    /** Needed to read pictures people ask about. */
+    private readonly storage?: ObjectStorage,
   ) {}
 
   // ── "@zevora" and bots in a chat ──────────────────────────────────────────
 
   /** Answers a message that calls the assistant or a bot. Never throws: the message is sent. */
   async onMessage(message: MessageDto): Promise<void> {
-    const { conversationId, senderId, body } = message;
-    if (!this.llm || !senderId || !body) return;
+    const { conversationId, senderId } = message;
+    // A picture may arrive with no words at all (the caption is optional).
+    const text = message.body ?? '';
+    if (!this.llm || !senderId) return;
+    if (!text && message.type !== 'IMAGE') return;
     try {
       const settings = await this.settings(conversationId);
       // In a private chat with a bot or Zevora AI, every message gets an answer.
       if (settings.botChat || settings.aiChat) {
-        return await this.answerPrivately(message, senderId, body, settings);
+        return await this.answerPrivately(message, senderId, text, settings);
       }
-      if (!body.includes('@') && !message.replyToMessageId && !body.trim().endsWith('?')) return;
+      if (!text.includes('@') && !message.replyToMessageId && !text.trim().endsWith('?')) return;
       if (settings.aiEnabled === false) return;
-      for (const responder of await this.responders(message, body, settings)) {
+      for (const responder of await this.responders(message, text, settings)) {
         if ((await this.gate.take(senderId)) !== 'ok') return;
         const notes = settings.botSettings?.[responder?.id ?? 'zevora']?.notes;
-        await this.reply(message, senderId, body, responder, notes);
+        await this.reply(message, senderId, text, responder, notes);
       }
     } catch (error) {
       this.logger.error({ err: error, conversationId }, 'assistant failed');
@@ -204,6 +214,11 @@ export class AiService {
     typing(true);
     let answer: string;
     try {
+      // A picture sent with the question, or the one it replies to ("@zevora what is this?").
+      const picture = await this.picture(message);
+      if (message.type === 'IMAGE' && !picture) {
+        throw new PictureError();
+      }
       // The answer is visible to everyone, so it may only draw on what everyone can see:
       // otherwise someone added later would learn what was said before they joined.
       const { _max } = await this.prisma.conversationMember.aggregate({
@@ -220,9 +235,13 @@ export class AiService {
       const system = bot
         ? botPrompt(bot) + (await this.catalogue(bot.id))
         : (solo ? privatePrompt : replyPrompt)(await this.tone(senderId));
+      const framed = picture ? `${system}\n${PICTURE_RULE}` : system;
       answer = await this.llm!.generate({
-        system: notes ? withChatNotes(system, notes) : system,
-        user: `<chat>\n${context.text}\n</chat>\n\nThe request to answer: ${oneLine(body)}`,
+        system: notes ? withChatNotes(framed, notes) : framed,
+        user: `<chat>\n${context.text}\n</chat>\n\nThe request to answer: ${
+          oneLine(body) || 'Look at the picture and tell me about it.'
+        }`,
+        ...(picture ? { images: [picture] } : {}),
         tier: 'smart',
         // Bots get more room: explanations and code need it.
         maxTokens: bot || solo ? 1_800 : 900,
@@ -230,7 +249,10 @@ export class AiService {
       });
     } catch (error) {
       this.logger.warn({ err: error, conversationId }, 'assistant reply failed');
-      answer = 'My brain just buffered. Hit me again in a minute.';
+      answer =
+        error instanceof PictureError
+          ? 'I could not open that picture. Try sending it again.'
+          : 'My brain just buffered. Hit me again in a minute.';
     } finally {
       typing(false);
     }
@@ -241,6 +263,45 @@ export class AiService {
       requestedBy: senderId,
       ...(bot ? { bot: { id: bot.id, name: bot.name, emoji: bot.emoji } } : {}),
     });
+  }
+
+  /**
+   * The picture a request is about: one sent with it, or the one it replies to. Shrunk to a
+   * small JPEG, which is all the model needs and keeps the request light.
+   */
+  private async picture(message: MessageDto): Promise<{ mime: string; base64: string } | null> {
+    if (!this.storage) return null;
+    try {
+      let messageId: string | null = message.type === 'IMAGE' ? message.id : null;
+      if (!messageId && message.replyToMessageId) {
+        const target = await this.prisma.message.findFirst({
+          where: {
+            id: message.replyToMessageId,
+            conversationId: message.conversationId,
+            type: 'IMAGE',
+            deletedForEveryone: false,
+          },
+          select: { id: true },
+        });
+        messageId = target?.id ?? null;
+      }
+      if (!messageId) return null;
+      const link = await this.prisma.messageAttachment.findFirst({
+        where: { messageId, asset: { kind: 'IMAGE', status: 'READY', deletedAt: null } },
+        orderBy: { position: 'asc' },
+        select: { asset: { select: { storageKey: true } } },
+      });
+      if (!link) return null;
+      const small = await sharp(await this.storage.get(link.asset.storageKey))
+        .rotate()
+        .resize(1280, 1280, { fit: 'inside', withoutEnlargement: true })
+        .jpeg({ quality: 80 })
+        .toBuffer();
+      return { mime: 'image/jpeg', base64: small.toString('base64') };
+    } catch (error) {
+      this.logger.warn({ err: error, messageId: message.id }, 'could not read the picture');
+      return null;
+    }
   }
 
   // ── Private help (only the person asking sees it) ─────────────────────────

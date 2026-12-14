@@ -42,6 +42,15 @@ export const privatePrompt = (tone: AiTone) =>
       'the web or done anything else.',
   ].join('\n');
 
+/** Added when a picture comes with the question. */
+export const PICTURE_RULE =
+  'The request comes with a picture; look at it carefully and answer from what is actually ' +
+  'visible. If it shows food, name each item, guess the portion size, and give an approximate ' +
+  'calorie total with a sensible range, plus rough protein, carbs and fat, saying plainly that ' +
+  'it is an estimate. Otherwise describe or answer whatever they ask about it. Never identify ' +
+  'a real person from their face, and do not diagnose medical conditions from a picture; ' +
+  'suggest a professional instead. If the picture is too dark or unclear, say what is missing.';
+
 export const summaryPrompt = (tone: AiTone) =>
   [
     'You catch someone up on a chat they missed. Be accurate: only what is in the messages.',
