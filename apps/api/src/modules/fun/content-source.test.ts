@@ -53,4 +53,34 @@ describe('meme feed', () => {
     await expect(source.feedImage('../secret')).rejects.toMatchObject({ code: 'NOT_FOUND' });
     await expect(source.feedImage('a.jpg')).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
+
+  it('asks GIPHY for stickers or GIFs, and has no stickers without a key', async () => {
+    const asked: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string) => {
+        asked.push(url);
+        return Promise.resolve(
+          Response.json({
+            data: [
+              {
+                id: 'abc',
+                title: 'wave',
+                images: {
+                  fixed_width: { url: 'https://media.giphy.com/a.gif' },
+                  downsized: { url: 'https://media.giphy.com/b.gif' },
+                },
+              },
+            ],
+          }),
+        );
+      }),
+    );
+    const keyed = new WebContentSource('k');
+    expect(await keyed.gifs('hi', 'sticker')).toHaveLength(1);
+    expect(asked[0]).toContain('/v1/stickers/search');
+    await keyed.gifs('', 'gif');
+    expect(asked[1]).toContain('/v1/gifs/trending');
+    expect(await new WebContentSource(undefined).gifs('hi', 'sticker')).toEqual([]);
+  });
 });

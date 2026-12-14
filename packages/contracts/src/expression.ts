@@ -56,7 +56,11 @@ export const gifListSchema = z.object({
   available: z.boolean(),
   items: z.array(gifSchema),
 });
-export const gifQuerySchema = z.object({ q: z.string().trim().max(80).default('') });
+export const gifQuerySchema = z.object({
+  q: z.string().trim().max(80).default(''),
+  /** Moving pictures, or stickers (GIFs with a see-through background). */
+  kind: z.enum(['gif', 'sticker']).default('gif'),
+});
 
 // ── Bots ────────────────────────────────────────────────────────────────────
 

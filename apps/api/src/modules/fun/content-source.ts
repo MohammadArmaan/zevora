@@ -15,7 +15,7 @@ export interface ContentSource {
   /** Ready-made memes from a community, or reaction GIFs from "reactiongifs". */
   feed(community: string): Promise<MemePost[]>;
   feedImage(id: string): Promise<RemoteFile>;
-  gifs(query: string): Promise<Gif[]>;
+  gifs(query: string, kind?: 'gif' | 'sticker'): Promise<Gif[]>;
   gifFile(id: string): Promise<RemoteFile>;
 }
 
@@ -128,7 +128,9 @@ export class WebContentSource implements ContentSource {
     return download(meme.previewUrl, /^i\.imgflip\.com$/);
   }
 
-  async gifs(query: string): Promise<Gif[]> {
+  async gifs(query: string, kind: 'gif' | 'sticker' = 'gif'): Promise<Gif[]> {
+    // Stickers come only from GIPHY; the free Reddit fallback has none.
+    if (!this.giphyKey && kind === 'sticker') return [];
     if (!this.giphyKey) {
       const needle = query.toLowerCase();
       const all = await this.feed('reactiongifs');
@@ -137,7 +139,9 @@ export class WebContentSource implements ContentSource {
         .filter((g) => g.id.toLowerCase().endsWith('.gif'))
         .map((g) => ({ id: g.id, title: g.title, previewUrl: g.previewUrl }));
     }
-    const url = new URL(`https://api.giphy.com/v1/gifs/${query ? 'search' : 'trending'}`);
+    const url = new URL(
+      `https://api.giphy.com/v1/${kind === 'sticker' ? 'stickers' : 'gifs'}/${query ? 'search' : 'trending'}`,
+    );
     url.search = new URLSearchParams({
       api_key: this.giphyKey,
       limit: '24',

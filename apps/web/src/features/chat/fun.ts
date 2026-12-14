@@ -26,7 +26,8 @@ export const funApi = {
     api(`/fun/meme-feed?sub=${encodeURIComponent(sub)}`, { schema: memeFeedSchema }),
   memeFeedFile: (id: string) => apiBlob(`/fun/meme-feed/${id}/image`),
   memeImage: (id: string) => apiBlob(`/fun/memes/${id}/image`),
-  gifs: (q: string) => api(`/fun/gifs?q=${encodeURIComponent(q)}`, { schema: gifListSchema }),
+  gifs: (q: string, kind: 'gif' | 'sticker' = 'gif') =>
+    api(`/fun/gifs?q=${encodeURIComponent(q)}&kind=${kind}`, { schema: gifListSchema }),
   gifFile: (id: string) => apiBlob(`/fun/gifs/${id}/file`),
 };
 

@@ -87,10 +87,19 @@ function Stickers({ onSend }: { onSend: (id: string) => void }) {
   );
 }
 
-export function Gifs({ onSend }: { onSend: (id: string) => void }) {
+export function Gifs({
+  onSend,
+  kind = 'gif',
+}: {
+  onSend: (id: string) => void;
+  kind?: 'gif' | 'sticker';
+}) {
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
-  const gifs = useQuery({ queryKey: ['gifs', query], queryFn: () => funApi.gifs(query) });
+  const gifs = useQuery({
+    queryKey: ['gifs', kind, query],
+    queryFn: () => funApi.gifs(query, kind),
+  });
   if (gifs.data && !gifs.data.available) {
     return (
       <p className="text-xs text-muted-foreground">
@@ -101,8 +110,10 @@ export function Gifs({ onSend }: { onSend: (id: string) => void }) {
   return (
     <div className="grid gap-2">
       <Input
-        aria-label="Search GIFs"
-        placeholder="Search GIFs, then press Enter"
+        aria-label={kind === 'sticker' ? 'Search stickers' : 'Search GIFs'}
+        placeholder={
+          kind === 'sticker' ? 'Search stickers, then press Enter' : 'Search GIFs, then press Enter'
+        }
         value={search}
         onChange={(e) => setSearch(e.target.value)}
         onKeyDown={(e) => {
@@ -127,7 +138,7 @@ export function Gifs({ onSend }: { onSend: (id: string) => void }) {
               src={gif.previewUrl}
               alt=""
               referrerPolicy="no-referrer"
-              className="w-full rounded-lg"
+              className={cn('w-full rounded-lg', kind === 'sticker' && 'bg-muted/40')}
             />
           </button>
         ))}
@@ -220,6 +231,7 @@ export function FunPicker({
   const [open, setOpen] = useState(false);
   const [memes, setMemes] = useState(false);
   const [tab, setTab] = useState<'stickers' | 'gifs' | 'memes'>('stickers');
+  const [gifKind, setGifKind] = useState<'gif' | 'sticker'>('gif');
 
   const done = () => {
     setOpen(false);
@@ -286,23 +298,60 @@ export function FunPicker({
               }}
             />
           ) : (
-            <Gifs
-              onSend={(id) => {
-                done();
-                funApi
-                  .gifFile(id)
-                  .then((data) =>
-                    sendPicture(
-                      queryClient,
-                      conversationId,
-                      data,
-                      'reaction.gif',
-                      replyToMessageId,
-                    ),
-                  )
-                  .catch(failed);
-              }}
-            />
+            <>
+              <div className="flex gap-1" role="group" aria-label="GIPHY">
+                {(['gif', 'sticker'] as const).map((name) => (
+                  <button
+                    key={name}
+                    type="button"
+                    aria-pressed={gifKind === name}
+                    onClick={() => setGifKind(name)}
+                    className={cn(
+                      'rounded-full border px-2.5 py-0.5 text-xs font-medium',
+                      gifKind === name
+                        ? 'border-primary bg-primary text-primary-foreground'
+                        : 'hover:bg-accent',
+                    )}
+                  >
+                    {name === 'gif' ? 'GIFs' : 'Animated stickers'}
+                  </button>
+                ))}
+              </div>
+              <Gifs
+                kind={gifKind}
+                onSend={(id) => {
+                  done();
+                  if (gifKind === 'sticker') {
+                    // A real sticker: kept in your library, then sent.
+                    funApi
+                      .gifFile(id)
+                      .then((data) =>
+                        funApi.uploadSticker(new File([data], 'sticker.gif', { type: data.type })),
+                      )
+                      .then(async ({ items }) => {
+                        const kept = items[0];
+                        if (!kept) throw new Error('That sticker could not be saved');
+                        await queryClient.invalidateQueries({ queryKey: ['stickers'] });
+                        await sendSticker(queryClient, conversationId, kept.id, replyToMessageId);
+                      })
+                      .catch(failed);
+                    return;
+                  }
+                  funApi
+                    .gifFile(id)
+                    .then((data) =>
+                      sendPicture(
+                        queryClient,
+                        conversationId,
+                        data,
+                        'reaction.gif',
+                        replyToMessageId,
+                      ),
+                    )
+                    .catch(failed);
+                }}
+              />
+            </>
           )}
         </PopoverContent>
       </Popover>

@@ -69,8 +69,8 @@ export function funRouter({
     sendFile(res, await content.feedImage(String(req.params.id)));
   });
   router.get('/fun/gifs', browse, async (req, res) => {
-    const { q } = parse(gifQuerySchema, req.query);
-    res.json({ available: content.hasGifs, items: await content.gifs(q) });
+    const { q, kind } = parse(gifQuerySchema, req.query);
+    res.json({ available: content.hasGifs, items: await content.gifs(q, kind) });
   });
   router.get('/fun/gifs/:id/file', browse, async (req, res) => {
     sendFile(res, await content.gifFile(String(req.params.id)));
