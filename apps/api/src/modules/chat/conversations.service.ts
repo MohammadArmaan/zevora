@@ -31,6 +31,8 @@ export interface ChatSettings {
   onlyAdminsAdd?: boolean;
   /** Keyed by bot id, or "zevora" for the built-in assistant. */
   botSettings?: Record<string, { notes: string; answersQuestions: boolean }>;
+  /** Seconds until new messages disappear; absent or 0 means they stay. */
+  disappearAfter?: number;
 }
 
 const LIST_LIMIT = 200;
@@ -85,6 +87,8 @@ export class ConversationsService {
         OR: rows
           .filter((c) => c.lastSeq > 0n)
           .map((c) => ({ conversationId: c.id, seq: c.lastSeq })),
+        // A message that has run out never shows as the chat's preview.
+        AND: [{ OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] }],
       },
       include: messageInclude,
     });
@@ -191,6 +195,8 @@ export class ConversationsService {
           unreadCount: mine.unreadCount,
           mutedUntil: mine.mutedUntil?.toISOString() ?? null,
           pinnedAt: mine.pinnedAt?.toISOString() ?? null,
+          hidden: mine.archivedAt !== null,
+          disappearAfter: settings.disappearAfter ?? 0,
           aiEnabled: settings.aiEnabled !== false,
           groupSettings: groupSettingsSchema.parse(conversation.settings ?? {}),
           assistantNotes: manages ? (settings.botSettings?.zevora?.notes ?? '') : '',
@@ -326,12 +332,25 @@ export class ConversationsService {
   }
 
   async list(userId: string, since?: Date): Promise<ConversationDto[]> {
-    const memberships = await this.prisma.conversationMember.findMany({
+    let memberships = await this.prisma.conversationMember.findMany({
       where: visibleTo(userId, since),
-      select: { conversationId: true },
+      select: {
+        conversationId: true,
+        clearedAtSeq: true,
+        conversation: { select: { type: true, lastSeq: true } },
+      },
       orderBy: { conversation: { lastMessageAt: { sort: 'desc', nulls: 'last' } } },
       take: LIST_LIMIT,
     });
+    // A direct chat you deleted stays gone until somebody writes in it again.
+    memberships = memberships.filter(
+      (m) =>
+        !(
+          m.conversation.type === 'DIRECT' &&
+          m.clearedAtSeq > 0n &&
+          m.clearedAtSeq >= m.conversation.lastSeq
+        ),
+    );
     const dtos = await this.dtosFor(
       userId,
       memberships.map((m) => m.conversationId),

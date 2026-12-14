@@ -18,6 +18,7 @@ class FakeRazorpay {
   payments = new Map<string, RazorpayPayment>();
   refunds: Array<{ paymentId: string; amount: number }> = [];
   unreachable = false;
+  refuseRefunds = false;
   private n = 0;
 
   fetch = ((url: string, init: RequestInit = {}) => {
@@ -40,6 +41,7 @@ class FakeRazorpay {
     }
     const refund = /^\/payments\/(.+)\/refund$/.exec(path);
     if (refund) {
+      if (this.refuseRefunds) return json({}, 400);
       this.refunds.push({ paymentId: refund[1]!, amount: body.amount! });
       return json({ id: 'rfnd_1' });
     }
@@ -93,6 +95,7 @@ describe.skipIf(!integrationEnabled)('buying from a bot', () => {
     razorpay.payments.clear();
     razorpay.refunds.length = 0;
     razorpay.unreachable = false;
+    razorpay.refuseRefunds = false;
     seller = await makeUser(ctx, 'seller', 'Seller');
     bob = await makeUser(ctx, 'bob', 'Bob');
     cat = await makeUser(ctx, 'cat', 'Cat');
@@ -306,5 +309,111 @@ describe.skipIf(!integrationEnabled)('buying from a bot', () => {
       (await ctx.container.prisma.order.findUniqueOrThrow({ where: { id: unsure.order.id } }))
         .status,
     ).toBe('PENDING');
+  });
+
+  describe('for the seller', () => {
+    const paid = async (user: ChatUser, quantity = 1) => {
+      const checkout = await place(user, quantity);
+      const proof = razorpay.pay(checkout.razorpayOrderId);
+      return (await confirm(user, checkout.order.id, proof).expect(200)).body as OrderDto;
+    };
+    const sales = async (user: ChatUser) =>
+      (await request(ctx.app).get('/api/v1/shop/sales').set(user.auth).expect(200)).body;
+    const checkIn = (user: ChatUser, code: string) =>
+      request(ctx.app).post('/api/v1/shop/sales/check-in').set(user.auth).send({ code });
+    const refund = (user: ChatUser, id: string) =>
+      request(ctx.app).post(`/api/v1/shop/sales/orders/${id}/refund`).set(user.auth);
+
+    it('lists sales with totals, to the seller only, and without ticket codes', async () => {
+      await paid(bob, 2);
+      await paid(cat, 1);
+      const mine = await sales(seller);
+      expect(mine.summary).toMatchObject({
+        paidOrders: 2,
+        ticketsSold: 3,
+        ticketsUsed: 0,
+        revenuePaise: 60_000,
+        refundedPaise: 0,
+      });
+      expect(mine.items).toHaveLength(2);
+      expect(mine.items[0]).toMatchObject({ status: 'PAID', ticketsUsed: 0 });
+      expect(JSON.stringify(mine)).not.toMatch(/"code"/);
+      expect((await sales(bob)).items).toEqual([]);
+    });
+
+    it('checks a ticket in once, and only for its own seller', async () => {
+      const order = await paid(bob, 2);
+      const [first, second] = order.tickets.map((t) => t.code);
+      const ok = (await checkIn(seller, first!).expect(200)).body;
+      expect(ok).toMatchObject({ result: 'ok', number: 1, of: 2, title: 'Evening show' });
+      const again = (await checkIn(seller, first!).expect(200)).body;
+      expect(again).toMatchObject({ result: 'already', usedAt: ok.usedAt });
+      expect((await checkIn(seller, second!).expect(200)).body.result).toBe('ok');
+      expect((await sales(seller)).summary.ticketsUsed).toBe(2);
+
+      await checkIn(bob, second!).expect(404);
+      await checkIn(seller, 'not-a-real-code').expect(404);
+      const other = await makeUser(ctx, 'dee', 'Dee');
+      await checkIn(other, first!).expect(404);
+    });
+
+    it('refunds through the seller account, restocks, and voids the ticket', async () => {
+      const order = await paid(bob, 2);
+      expect(await stock()).toBe(1);
+      await refund(bob, order.id).expect(404);
+      await refund(seller, order.id).expect(204);
+      expect(razorpay.refunds).toEqual([
+        { paymentId: expect.any(String) as string, amount: 40_000 },
+      ]);
+      expect(await stock()).toBe(3);
+      await checkIn(seller, order.tickets[0]!.code).expect(409);
+      await refund(seller, order.id).expect(409);
+      expect(razorpay.refunds).toHaveLength(1);
+      const { summary } = await sales(seller);
+      expect(summary).toMatchObject({ revenuePaise: 0, refundedPaise: 40_000 });
+
+      const chat = await chatOf(bob);
+      const items = (
+        await request(ctx.app).get(`/api/v1/conversations/${chat}/messages`).set(bob.auth)
+      ).body.items as MessageDto[];
+      expect(items.at(-1)?.metadata).toMatchObject({ order: { id: order.id, refunded: true } });
+    });
+
+    it('does not refund a used ticket, and keeps the order if Razorpay refuses', async () => {
+      const used = await paid(bob);
+      await checkIn(seller, used.tickets[0]!.code).expect(200);
+      await refund(seller, used.id).expect(409);
+
+      const kept = await paid(cat);
+      razorpay.refuseRefunds = true;
+      await refund(seller, kept.id).expect(400);
+      const row = await ctx.container.prisma.order.findUniqueOrThrow({ where: { id: kept.id } });
+      expect(row).toMatchObject({ status: 'PAID', refundedAt: null });
+      expect(await stock()).toBe(1);
+      await checkIn(seller, kept.tickets[0]!.code).expect(200);
+    });
+
+    it('exports a spreadsheet that cannot run formulas', async () => {
+      await ctx.container.prisma.listing.update({
+        where: { id: listingId },
+        data: { title: '=HYPERLINK("http://evil")' },
+      });
+      await paid(bob);
+      const res = await request(ctx.app)
+        .get('/api/v1/shop/sales/export')
+        .set(seller.auth)
+        .expect(200);
+      expect(res.headers['content-type']).toContain('text/csv');
+      expect(res.headers['content-disposition']).toContain('attachment');
+      expect(res.text.split('\r\n')[0]).toContain('Order,Date,Status,Item');
+      expect(res.text).toContain(`"'=HYPERLINK(""http://evil"")"`);
+      expect(res.text).toContain('Bob');
+      expect(res.text).not.toContain('@example.com');
+      const none = await request(ctx.app)
+        .get('/api/v1/shop/sales/export')
+        .set(cat.auth)
+        .expect(200);
+      expect(none.text.trim().split('\r\n')).toHaveLength(1);
+    });
   });
 });

@@ -2,7 +2,7 @@
 
 import type { ConversationDto } from '@zevora/contracts';
 import { useQueryClient } from '@tanstack/react-query';
-import { PenSquare, Search, Sparkles } from 'lucide-react';
+import { ArrowLeft, EyeOff, PenSquare, Search, Sparkles } from 'lucide-react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
@@ -108,6 +108,7 @@ export function ConversationList() {
   const { data, isPending, isError, refetch } = useConversations();
   const [query, setQuery] = useState('');
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [showHidden, setShowHidden] = useState(false);
   const hydrated = useHydrated();
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -128,14 +129,18 @@ export function ConversationList() {
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!data || !q) return data ?? [];
+    if (!data) return [];
+    // Hidden chats stay out of the way, but searching still finds them.
+    if (!q) return data.filter((c) => c.hidden === showHidden);
     return data.filter(
       (c) =>
         titleOf(c).toLowerCase().includes(q) ||
         c.peer?.username?.includes(q) ||
         (isAssistantChat(c.botChat) && matchesAssistant(q)),
     );
-  }, [data, query]);
+  }, [data, query, showHidden]);
+  const hidden = data?.filter((c) => c.hidden) ?? [];
+  const hiddenUnread = hidden.reduce((sum, c) => sum + c.unreadCount, 0);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -201,7 +206,7 @@ export function ConversationList() {
               Try again
             </button>
           </div>
-        ) : filtered.length === 0 && newBots.length === 0 ? (
+        ) : filtered.length === 0 && newBots.length === 0 && (query || hidden.length === 0) ? (
           <div className="px-6 py-14 text-center">
             <p className="font-display text-xl font-bold">
               {query ? 'No matches' : 'No chats yet'}
@@ -217,6 +222,31 @@ export function ConversationList() {
           </div>
         ) : (
           <>
+            {showHidden && !query ? (
+              <button
+                type="button"
+                onClick={() => setShowHidden(false)}
+                className="mb-1 flex w-full items-center gap-2 rounded-2xl px-3 py-2 text-sm font-semibold hover:bg-accent/60"
+              >
+                <ArrowLeft className="size-4" /> Hidden chats
+              </button>
+            ) : null}
+            {!showHidden && !query && hidden.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => setShowHidden(true)}
+                className="flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-sm text-muted-foreground hover:bg-accent/60"
+              >
+                <span className="grid size-11 place-items-center rounded-full bg-muted">
+                  <EyeOff className="size-4" />
+                </span>
+                <span className="flex-1 text-left font-semibold">Hidden chats</span>
+                <span className="text-xs">
+                  {hiddenUnread > 0 ? `${hiddenUnread} unread · ` : ''}
+                  {hidden.length}
+                </span>
+              </button>
+            ) : null}
             {filtered.map((c) => (
               <ConversationItem key={c.id} conversation={c} active={c.id === params.id} />
             ))}

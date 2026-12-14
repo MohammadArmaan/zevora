@@ -1,4 +1,5 @@
 import {
+  checkInInputSchema,
   confirmOrderInputSchema,
   idSchema,
   listingInputSchema,
@@ -11,23 +12,27 @@ import { parse } from '../../lib/validate.js';
 import { authOf } from '../../middleware/auth.js';
 import { rateLimit, RULES } from '../../middleware/rate-limit.js';
 import type { OrdersService } from './orders.service.js';
+import type { SalesService } from './sales.service.js';
 import type { ShopService } from './shop.service.js';
 
 /** Mounted at /api/v1. */
 export function shopRouter({
   shop,
   orders,
+  sales,
   limiter,
   requireAuth,
 }: {
   shop: ShopService;
   orders: OrdersService;
+  sales: SalesService;
   limiter: RateLimiter;
   requireAuth: RequestHandler;
 }): Router {
   const router = Router();
   const keyChange = rateLimit(limiter, RULES.billingChange, (req) => authOf(req).userId);
 
+  const door = rateLimit(limiter, RULES.checkIn, (req) => authOf(req).userId);
   const buying = rateLimit(limiter, RULES.orderCreate, (req) => authOf(req).userId);
 
   router.use('/shop', requireAuth);
@@ -72,6 +77,30 @@ export function shopRouter({
   });
   router.post('/shop/orders/:id/cancel', async (req, res) => {
     res.json(await orders.cancel(authOf(req).userId, parse(idSchema, req.params.id)));
+  });
+
+  router.get('/shop/sales', async (req, res) => {
+    const { cursor, listingId } = req.query;
+    res.json(
+      await sales.overview(authOf(req).userId, {
+        cursor: cursor === undefined ? undefined : parse(idSchema, cursor),
+        listingId: listingId === undefined ? undefined : parse(idSchema, listingId),
+      }),
+    );
+  });
+  router.get('/shop/sales/export', async (req, res) => {
+    res
+      .type('text/csv')
+      .set('Content-Disposition', 'attachment; filename="zevora-sales.csv"')
+      .send(await sales.exportCsv(authOf(req).userId));
+  });
+  router.post('/shop/sales/check-in', door, async (req, res) => {
+    const { code } = parse(checkInInputSchema, req.body);
+    res.json(await sales.checkIn(authOf(req).userId, code));
+  });
+  router.post('/shop/sales/orders/:id/refund', keyChange, async (req, res) => {
+    await orders.refund(authOf(req).userId, parse(idSchema, req.params.id));
+    res.status(204).end();
   });
 
   return router;

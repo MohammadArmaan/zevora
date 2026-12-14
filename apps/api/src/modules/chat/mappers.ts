@@ -75,6 +75,7 @@ export async function toMessageDto(
     reactions: deleted ? [] : summariseReactions(row.reactions),
     editedAt: row.editedAt?.toISOString() ?? null,
     deletedForEveryone: deleted,
+    expiresAt: row.expiresAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
   };
 }

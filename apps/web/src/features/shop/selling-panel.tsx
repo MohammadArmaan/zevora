@@ -45,8 +45,12 @@ export function SellingPanel() {
     <div className="grid gap-6">
       <Alert>
         <AlertDescription>
-          Customers can’t buy yet. Set up your account and listings now; buying in chat and tickets
-          come next.
+          Buyers pay you directly through your Razorpay account. Publish the bot so people can find
+          it, then follow orders and check tickets in under{' '}
+          <Link href="/app/settings/sales" className="font-semibold text-primary underline">
+            Sales
+          </Link>
+          .
         </AlertDescription>
       </Alert>
       {data.allowedBots === 0 ? (

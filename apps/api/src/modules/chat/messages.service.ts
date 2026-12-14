@@ -19,7 +19,7 @@ import type { Logger } from '../../infra/logger.js';
 import type { ObjectStorage } from '../../infra/storage.js';
 import { AppError } from '../../lib/app-error.js';
 import type { RealtimeHub } from '../realtime/hub.js';
-import type { ConversationsService } from './conversations.service.js';
+import type { ChatSettings, ConversationsService } from './conversations.service.js';
 import { firstUrl, type LinkPreviewService } from './link-preview.js';
 import { messageInclude, toMessageDto, type MessageRow } from './mappers.js';
 import { requireNotBlocked } from '../safety/blocks.js';
@@ -288,10 +288,11 @@ export class MessagesService {
       const conversation = await tx.conversation.update({
         where: { id: input.conversationId },
         data: { lastSeq: { increment: 1 }, lastMessageAt: new Date() },
-        select: { lastSeq: true, type: true },
+        select: { lastSeq: true, type: true, settings: true },
       });
       if (input.type !== 'SYSTEM') await this.requireCanPost(tx, userId, input.conversationId);
       const assetIds = input.forwardAssetIds ?? input.attachmentIds ?? [];
+      const disappearAfter = (conversation.settings as ChatSettings).disappearAfter ?? 0;
       if (input.attachmentIds) {
         const assets = await tx.mediaAsset.findMany({
           where: {
@@ -327,6 +328,10 @@ export class MessagesService {
           replyToMessageId: input.replyToMessageId ?? null,
           forwarded: input.forwarded ?? false,
           linkPreviewId: input.linkPreviewId ?? null,
+          // Disappearing chats: the timer in force right now is stamped on the message.
+          ...(input.type !== 'SYSTEM' && disappearAfter > 0
+            ? { expiresAt: new Date(Date.now() + disappearAfter * 1000) }
+            : {}),
           ...(input.metadata ? { metadata: input.metadata } : {}),
           attachments: {
             create: assetIds.map((assetId, position) => ({ assetId, position })),
@@ -508,7 +513,12 @@ export class MessagesService {
     if (forward) seq.gt = BigInt(Math.max(query.afterSeq!, Number(floor)));
 
     const rows = await this.prisma.message.findMany({
-      where: { conversationId, seq, hiddenFor: { none: { userId } } },
+      where: {
+        conversationId,
+        seq,
+        hiddenFor: { none: { userId } },
+        OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
+      },
       orderBy: { seq: forward ? 'asc' : 'desc' },
       take: query.limit + 1,
       include: messageInclude,
@@ -694,6 +704,42 @@ export class MessagesService {
     } catch (error) {
       this.logger.warn({ err: error }, 'failed to clean up files of a deleted message');
     }
+  }
+
+  /**
+   * Disappearing chats: wipes messages whose time is up, for everyone. Like "delete for
+   * everyone" the content is destroyed for real (text, files, reactions); only an empty
+   * sequence slot stays. Returns how many messages went.
+   */
+  async expireDue(limit = 200): Promise<number> {
+    const due = await this.prisma.message.findMany({
+      where: { expiresAt: { lte: new Date() }, deletedForEveryone: false },
+      orderBy: { expiresAt: 'asc' },
+      take: limit,
+      select: { id: true, conversationId: true, attachments: { select: { assetId: true } } },
+    });
+    for (const row of due) {
+      await this.prisma.$transaction([
+        this.prisma.messageReaction.deleteMany({ where: { messageId: row.id } }),
+        this.prisma.messageAttachment.deleteMany({ where: { messageId: row.id } }),
+        this.prisma.message.update({
+          where: { id: row.id },
+          data: {
+            deletedForEveryone: true,
+            deletedAt: new Date(),
+            body: null,
+            metadata: {},
+            linkPreviewId: null,
+          },
+        }),
+      ]);
+      this.hub.toConversation(row.conversationId, 'message:removed', {
+        conversationId: row.conversationId,
+        messageId: row.id,
+      });
+      await this.deleteOrphanedFiles(row.attachments.map((a) => a.assetId));
+    }
+    return due.length;
   }
 
   /**

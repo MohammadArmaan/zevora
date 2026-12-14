@@ -166,6 +166,8 @@ export const messageDtoSchema = z.object({
   reactions: z.array(reactionSummarySchema),
   editedAt: z.string().nullable(),
   deletedForEveryone: z.boolean(),
+  /** Disappearing chats: when this message goes away. Null for messages that stay. */
+  expiresAt: z.string().nullable().default(null),
   createdAt: z.string(),
 });
 export type MessageDto = z.infer<typeof messageDtoSchema>;
@@ -216,6 +218,10 @@ export const conversationDtoSchema = z.object({
   unreadCount: z.number().int().nonnegative(),
   mutedUntil: z.string().nullable(),
   pinnedAt: z.string().nullable(),
+  /** You hid this chat: it leaves the main list and waits under "Hidden chats". */
+  hidden: z.boolean().default(false),
+  /** Seconds until new messages disappear; 0 means they stay. */
+  disappearAfter: z.number().int().nonnegative().default(0),
   /** Whether "@zevora" and AI help are allowed in this chat. */
   aiEnabled: z.boolean().default(true),
   bots: z.array(chatBotSchema).default([]),
@@ -243,6 +249,19 @@ export const syncResponseSchema = z.object({
 });
 
 // ── Inputs ───────────────────────────────────────────────────────────────────
+
+/** The timers a chat can use for disappearing messages, in seconds (0 turns it off). */
+export const DISAPPEAR_CHOICES = [0, 3600, 86_400, 604_800, 7_776_000] as const;
+export const hideChatInputSchema = z.object({ hidden: z.boolean() });
+export const disappearInputSchema = z.object({
+  seconds: z.union([
+    z.literal(0),
+    z.literal(3600),
+    z.literal(86_400),
+    z.literal(604_800),
+    z.literal(7_776_000),
+  ]),
+});
 
 export const createDirectInputSchema = z.object({ userId: idSchema });
 

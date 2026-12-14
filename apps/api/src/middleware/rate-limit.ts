@@ -26,6 +26,8 @@ export function rateLimit(
 }
 
 export const RULES = {
+  /** A door scanning a queue: many a minute, but not a guessing game. */
+  checkIn: { name: 'check-in', limit: 120, windowMs: 60_000 },
   orderCreate: { name: 'order-create', limit: 30, windowMs: 3_600_000 },
   billingChange: { name: 'billing-change', limit: 10, windowMs: 3_600_000 },
   report: { name: 'report', limit: 10, windowMs: 3_600_000 },

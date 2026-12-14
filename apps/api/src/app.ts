@@ -12,6 +12,7 @@ import { authRouter } from './modules/auth/auth.routes.js';
 import { billingRouter, billingWebhook } from './modules/billing/billing.routes.js';
 import { botsRouter } from './modules/bots/bots.routes.js';
 import { chatRouter } from './modules/chat/chat.routes.js';
+import { controlsRouter } from './modules/chat/controls.routes.js';
 import { groupsRouter } from './modules/chat/groups.routes.js';
 import { funRouter } from './modules/fun/fun.routes.js';
 import { healthRouter } from './modules/health/health.routes.js';
@@ -37,6 +38,7 @@ export type AppDependencies = Pick<Container, 'env' | 'logger' | 'health' | 'all
       | 'ai'
       | 'callNotes'
       | 'groups'
+      | 'controls'
       | 'bots'
       | 'stickers'
       | 'stories'
@@ -45,6 +47,7 @@ export type AppDependencies = Pick<Container, 'env' | 'logger' | 'health' | 'all
       | 'billing'
       | 'shop'
       | 'orders'
+      | 'sales'
       | 'content'
     >
   >;
@@ -142,6 +145,9 @@ export function createApp(deps: AppDependencies): Express {
     if (deps.groups) {
       v1.use(groupsRouter({ groups: deps.groups, limiter, requireAuth: authenticate }));
     }
+    if (deps.controls) {
+      v1.use(controlsRouter({ controls: deps.controls, limiter, requireAuth: authenticate }));
+    }
     if (deps.bots) v1.use(botsRouter({ bots: deps.bots, limiter, requireAuth: authenticate }));
     if (deps.stories) {
       v1.use(storiesRouter({ stories: deps.stories, limiter, requireAuth: authenticate }));
@@ -150,9 +156,15 @@ export function createApp(deps: AppDependencies): Express {
     if (deps.billing) {
       v1.use(billingRouter({ billing: deps.billing, limiter, requireAuth: authenticate }));
     }
-    if (deps.shop && deps.orders) {
+    if (deps.shop && deps.orders && deps.sales) {
       v1.use(
-        shopRouter({ shop: deps.shop, orders: deps.orders, limiter, requireAuth: authenticate }),
+        shopRouter({
+          shop: deps.shop,
+          orders: deps.orders,
+          sales: deps.sales,
+          limiter,
+          requireAuth: authenticate,
+        }),
       );
     }
     if (deps.safety) {

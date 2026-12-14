@@ -46,17 +46,12 @@ import {
 } from '../actions';
 import { checkFile, formatBytes } from '../media';
 import { SuggestButton } from './ai-tools';
+import { CameraDialog } from './camera-studio';
 import { FunPicker } from './fun-picker';
 import { EmojiPicker } from './emoji-picker';
 import { UserAvatar } from './user-avatar';
 import { useConversations } from '../api';
-import {
-  CameraDialog,
-  ContactDialog,
-  EventDialog,
-  LocationDialog,
-  PollDialog,
-} from './attach-dialogs';
+import { ContactDialog, EventDialog, LocationDialog, PollDialog } from './attach-dialogs';
 import { canRecordAudio, VoiceRecorder } from './voice-recorder';
 
 const TYPING_REFRESH_MS = 2500;

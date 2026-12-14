@@ -6,11 +6,14 @@ import {
   ArrowDown,
   ArrowLeft,
   Bot,
+  EyeOff,
   Info,
   Loader2,
   Palette,
   Phone,
   Sparkles,
+  Timer,
+  Trash2,
   Video,
   X,
 } from 'lucide-react';
@@ -22,9 +25,11 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useRouter } from 'next/navigation';
 import { errorMessage } from '@/lib/api/errors';
 import { resolveChatLook } from '@/lib/wallpapers';
 import { useMe } from '@/features/auth/api';
@@ -38,10 +43,12 @@ import { discardPending, markRead, retryMessage } from '../actions';
 import { hasAttention } from '../attention';
 import { flattenMessages } from '../cache';
 import { useConversation, useMessages } from '../api';
-import { formatDayLabel, formatLastSeen, isSameDay, titleOf } from '../format';
+import { disappearLabel, formatDayLabel, formatLastSeen, isSameDay, titleOf } from '../format';
 import { SummaryDialog } from './ai-tools';
 import { StoreBar } from '@/features/shop/store-bar';
 import { ChatBotsDialog } from './chat-bots';
+import { DeleteChatDialog, DisappearDialog } from './chat-controls';
+import { useChatControls } from '../controls';
 import { safetyApi, useRefreshPeople } from '../safety';
 import { ChatAppearanceDialog, ChatInfoDialog } from './chat-dialogs';
 import { Composer } from './composer';
@@ -82,7 +89,9 @@ export function ChatThread({ conversationId }: { conversationId: string }) {
   const typingIds = useChatStore((s) => s.typing[conversationId] ?? EMPTY);
   const peer = conversation.data?.peer;
   const bot = conversation.data?.botChat;
-  const [dialog, setDialog] = useState<'info' | 'look' | null>(null);
+  const [dialog, setDialog] = useState<'info' | 'look' | 'disappear' | 'delete' | null>(null);
+  const router = useRouter();
+  const controls = useChatControls(conversationId);
   const look = resolveChatLook(conversation.data?.appearance, me?.profile.preferences);
   const connection = useChatStore((s) => s.connection);
   const callPhase = useCallStore((s) => s.phase);
@@ -119,7 +128,17 @@ export function ChatThread({ conversationId }: { conversationId: string }) {
   const myRole = conversation.data?.members.find((m) => m.user.id === me?.id)?.role;
   const canToggleAi = conversation.data?.type === 'DIRECT' || (!!myRole && myRole !== 'MEMBER');
 
-  const items = useMemo(() => flattenMessages(messages.data), [messages.data]);
+  // Disappearing chats: the server wipes messages on time, this just hides them right away.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 15_000);
+    return () => clearInterval(timer);
+  }, []);
+  const items = useMemo(
+    () =>
+      flattenMessages(messages.data).filter((m) => !m.expiresAt || Date.parse(m.expiresAt) > now),
+    [messages.data, now],
+  );
   const lastSeq = items.at(-1)?.seq ?? 0;
   const unread = conversation.data?.unreadCount ?? 0;
 
@@ -358,8 +377,49 @@ export function ChatThread({ conversationId }: { conversationId: string }) {
                     {conversation.data.aiEnabled ? 'Turn Zevora AI off' : 'Turn Zevora AI on'}
                   </DropdownMenuItem>
                 ) : null}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onSelect={() => {
+                    const hide = !conversation.data?.hidden;
+                    controls.setHidden(hide).then(
+                      () => {
+                        toast.success(hide ? 'Chat hidden' : 'Chat is back in your list');
+                        if (hide) router.replace('/app');
+                      },
+                      (error: unknown) => toast.error(errorMessage(error)),
+                    );
+                  }}
+                >
+                  <EyeOff /> {conversation.data.hidden ? 'Unhide chat' : 'Hide chat'}
+                </DropdownMenuItem>
+                {bot ? null : (
+                  <DropdownMenuItem onSelect={() => setDialog('disappear')}>
+                    <Timer /> Disappearing messages
+                    {conversation.data.disappearAfter > 0 ? (
+                      <span className="ml-auto text-xs text-muted-foreground">
+                        {disappearLabel(conversation.data.disappearAfter)}
+                      </span>
+                    ) : null}
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuItem variant="destructive" onSelect={() => setDialog('delete')}>
+                  <Trash2 /> {conversation.data.type === 'DIRECT' ? 'Delete chat' : 'Clear chat'}
+                </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
+            <DisappearDialog
+              conversation={conversation.data}
+              open={dialog === 'disappear'}
+              onOpenChange={(open) => setDialog(open ? 'disappear' : null)}
+            />
+            <DeleteChatDialog
+              conversation={conversation.data}
+              open={dialog === 'delete'}
+              onOpenChange={(open) => setDialog(open ? 'delete' : null)}
+              onDone={() => {
+                if (conversation.data?.type === 'DIRECT') router.replace('/app');
+              }}
+            />
             <ChatInfoDialog
               conversation={conversation.data}
               open={dialog === 'info'}

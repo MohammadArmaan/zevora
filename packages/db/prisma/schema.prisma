@@ -351,6 +351,9 @@ model Message {
   editedAt           DateTime?   @map("edited_at") @db.Timestamptz(3)
   deletedAt          DateTime?   @map("deleted_at") @db.Timestamptz(3)
   deletedForEveryone Boolean     @default(false) @map("deleted_for_everyone")
+  /// Disappearing chats: when this message is wiped. Fixed when it is sent, so changing the
+  /// chat's timer later never touches messages that already exist.
+  expiresAt          DateTime?   @map("expires_at") @db.Timestamptz(3)
   /// Set when this message was forwarded from another conversation.
   forwarded          Boolean     @default(false)
   linkPreviewId      String?     @map("link_preview_id") @db.Uuid
@@ -370,6 +373,7 @@ model Message {
   @@unique([conversationId, seq])
   @@unique([senderId, clientMessageId])
   @@index([conversationId, createdAt(sort: Desc)])
+  @@index([expiresAt])
   @@map("messages")
 }
 

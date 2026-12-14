@@ -113,3 +113,51 @@ export const orderReferenceSchema = z.object({
   refunded: z.boolean().default(false),
 });
 export type OrderReference = z.infer<typeof orderReferenceSchema>;
+
+/** One sale, as its seller sees it. The seller never gets ticket codes: those are the buyer's. */
+export const sellerOrderSchema = z.object({
+  id: idSchema,
+  status: orderStatusSchema,
+  title: z.string(),
+  venue: z.string(),
+  startsAt: z.iso.datetime().nullable(),
+  quantity: z.number().int(),
+  amountPaise: z.number().int(),
+  createdAt: z.iso.datetime(),
+  paidAt: z.iso.datetime().nullable(),
+  refundedAt: z.iso.datetime().nullable(),
+  buyer: z.object({ name: z.string(), username: z.string().nullable() }),
+  ticketsUsed: z.number().int(),
+});
+export type SellerOrderDto = z.infer<typeof sellerOrderSchema>;
+
+export const salesSchema = z.object({
+  summary: z.object({
+    paidOrders: z.number().int(),
+    ticketsSold: z.number().int(),
+    ticketsUsed: z.number().int(),
+    revenuePaise: z.number().int(),
+    refundedPaise: z.number().int(),
+  }),
+  items: z.array(sellerOrderSchema),
+  /** Pass back to get the next page; null when there are no more. */
+  nextCursor: z.string().nullable(),
+});
+export type SalesDto = z.infer<typeof salesSchema>;
+
+export const checkInInputSchema = z.object({ code: z.string().trim().min(4).max(100) });
+export type CheckInInput = z.infer<typeof checkInInputSchema>;
+
+export const checkInResultSchema = z.object({
+  /** `already`: the ticket is real but was used before, at `usedAt`. */
+  result: z.enum(['ok', 'already']),
+  title: z.string(),
+  venue: z.string(),
+  startsAt: z.iso.datetime().nullable(),
+  buyerName: z.string(),
+  /** "Ticket 2 of 3" */
+  number: z.number().int(),
+  of: z.number().int(),
+  usedAt: z.iso.datetime(),
+});
+export type CheckInResultDto = z.infer<typeof checkInResultSchema>;

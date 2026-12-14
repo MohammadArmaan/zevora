@@ -165,6 +165,12 @@ export function systemText(
   switch (event) {
     case 'GROUP_RENAMED':
       return `${actor} renamed the group to “${String(title)}”`;
+    case 'DISAPPEARING': {
+      const seconds = Number(message.metadata.seconds ?? 0);
+      return seconds > 0
+        ? `${actor} turned on disappearing messages: ${disappearLabel(seconds)}`
+        : `${actor} turned off disappearing messages`;
+    }
     case 'SEND_RESTRICTED':
       return onlyAdmins
         ? `${actor} changed this group so only admins can send messages`
@@ -203,3 +209,14 @@ export function avatarGradient(seed: string): string {
   ];
   return palette[hash % palette.length]!;
 }
+
+export const DISAPPEAR_OPTIONS = [
+  { seconds: 0, label: 'Off' },
+  { seconds: 3600, label: '1 hour' },
+  { seconds: 86_400, label: '24 hours' },
+  { seconds: 604_800, label: '7 days' },
+  { seconds: 7_776_000, label: '90 days' },
+] as const;
+
+export const disappearLabel = (seconds: number) =>
+  DISAPPEAR_OPTIONS.find((o) => o.seconds === seconds)?.label ?? `${seconds} seconds`;

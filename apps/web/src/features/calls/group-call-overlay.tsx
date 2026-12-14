@@ -2,7 +2,7 @@
 
 import { Track, type Participant } from 'livekit-client';
 import { Mic, MicOff, MonitorUp, MonitorX, PhoneOff, Users, Video, VideoOff } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { UserAvatar } from '../chat/components/user-avatar';
@@ -83,7 +83,20 @@ function RemoteAudio({ participant }: { participant: Participant }) {
   return participant.isLocal ? null : <audio ref={ref} autoPlay />;
 }
 
-function Tile({ participant, source }: { participant: Participant; source: Track.Source }) {
+function Tile({
+  participant,
+  source,
+  onSelect,
+  selectLabel,
+  className,
+}: {
+  participant: Participant;
+  source: Track.Source;
+  /** Makes the tile tappable (enlarge, or go back to the grid). */
+  onSelect?: () => void;
+  selectLabel?: string;
+  className?: string;
+}) {
   const isScreen = source === Track.Source.ScreenShare;
   const showsPicture =
     !!participant.getTrackPublication(source)?.track &&
@@ -92,9 +105,25 @@ function Tile({ participant, source }: { participant: Participant; source: Track
   return (
     <div
       data-testid="group-tile"
+      {...(onSelect
+        ? {
+            role: 'button',
+            tabIndex: 0,
+            'aria-label': selectLabel,
+            onClick: onSelect,
+            onKeyDown: (e: React.KeyboardEvent) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                onSelect();
+              }
+            },
+          }
+        : {})}
       className={cn(
         'relative min-h-0 overflow-hidden rounded-2xl bg-neutral-900',
+        onSelect && 'cursor-pointer',
         participant.isSpeaking && !isScreen && 'ring-2 ring-primary',
+        className,
       )}
     >
       {showsPicture ? (
@@ -157,11 +186,15 @@ function GroupWindow() {
   const room = useGroupCallStore((s) => s.room);
   const conversationId = useGroupCallStore((s) => s.conversationId);
   useGroupCallStore((s) => s.tick); // re-render when the room changes
+  // Tap a picture to enlarge it (your own, usually); tap it again to go back to the grid.
+  const [focusId, setFocusId] = useState<string | null>(null);
   if (!room) return null;
   const lp = room.localParticipant;
   const people: Participant[] = [lp, ...room.remoteParticipants.values()];
   const sharing = people.filter((p) => p.isScreenShareEnabled);
   const canShare = typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getDisplayMedia;
+  const focused =
+    sharing.length === 0 && people.length > 1 ? people.find((p) => p.identity === focusId) : null;
 
   return (
     <div
@@ -198,22 +231,58 @@ function GroupWindow() {
             ))}
           </div>
         ) : null}
-        <div
-          className={cn(
-            'grid min-h-0 gap-3',
-            sharing.length > 0
-              ? 'auto-cols-fr grid-flow-col'
-              : people.length <= 1
-                ? 'grid-cols-1'
-                : people.length <= 4
-                  ? 'grid-cols-1 sm:grid-cols-2'
-                  : 'grid-cols-2 lg:grid-cols-3',
-          )}
-        >
-          {people.map((p) => (
-            <Tile key={p.identity} participant={p} source={Track.Source.Camera} />
-          ))}
-        </div>
+        {focused ? (
+          <div className="flex min-h-0 flex-col gap-3">
+            <Tile
+              participant={focused}
+              source={Track.Source.Camera}
+              onSelect={() => setFocusId(null)}
+              selectLabel="Back to everyone"
+              className="flex-1"
+            />
+            <div className="flex h-28 shrink-0 gap-2 overflow-x-auto">
+              {people
+                .filter((p) => p !== focused)
+                .map((p) => (
+                  <Tile
+                    key={p.identity}
+                    participant={p}
+                    source={Track.Source.Camera}
+                    onSelect={() => setFocusId(p.identity)}
+                    selectLabel={`Enlarge ${p.isLocal ? 'your camera' : (p.name ?? 'their camera')}`}
+                    className="w-20 shrink-0"
+                  />
+                ))}
+            </div>
+          </div>
+        ) : (
+          <div
+            className={cn(
+              'grid min-h-0 gap-3',
+              sharing.length > 0
+                ? 'auto-cols-fr grid-flow-col'
+                : people.length <= 1
+                  ? 'grid-cols-1'
+                  : people.length <= 4
+                    ? 'grid-cols-1 sm:grid-cols-2'
+                    : 'grid-cols-2 lg:grid-cols-3',
+            )}
+          >
+            {people.map((p) => (
+              <Tile
+                key={p.identity}
+                participant={p}
+                source={Track.Source.Camera}
+                {...(sharing.length === 0 && people.length > 1
+                  ? {
+                      onSelect: () => setFocusId(p.identity),
+                      selectLabel: `Enlarge ${p.isLocal ? 'your camera' : (p.name ?? 'their camera')}`,
+                    }
+                  : {})}
+              />
+            ))}
+          </div>
+        )}
       </div>
       {people.map((p) => (
         <RemoteAudio key={p.identity} participant={p} />

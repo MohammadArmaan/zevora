@@ -18,6 +18,7 @@ import { BotsService } from './modules/bots/bots.service.js';
 import { WebContentSource, type ContentSource } from './modules/fun/content-source.js';
 import { StickersService } from './modules/fun/stickers.service.js';
 import { AutoReplyService } from './modules/ai/auto-reply.service.js';
+import { ChatControlsService } from './modules/chat/controls.service.js';
 import { GroupsService } from './modules/chat/groups.service.js';
 import { AiService } from './modules/ai/ai.service.js';
 import {
@@ -59,6 +60,7 @@ import { SafetyService } from './modules/safety/safety.service.js';
 import { SecretBox } from './lib/secret-box.js';
 import { OrdersService } from './modules/shop/orders.service.js';
 import { SellerRazorpay } from './modules/shop/seller-razorpay.js';
+import { SalesService } from './modules/shop/sales.service.js';
 import { ShopService } from './modules/shop/shop.service.js';
 import { StoriesService } from './modules/stories/stories.service.js';
 
@@ -85,10 +87,12 @@ export interface Container {
   ai: AiService;
   callNotes: CallNotesService;
   groups: GroupsService;
+  controls: ChatControlsService;
   bots: BotsService;
   billing: BillingService;
   shop: ShopService;
   orders: OrdersService;
+  sales: SalesService;
   stickers: StickersService;
   stories: StoriesService;
   safety: SafetyService;
@@ -253,6 +257,7 @@ export async function createContainer(
     new SellerRazorpay(logger, overrides.sellerFetch),
     logger,
   );
+  const sales = new SalesService(prisma);
   const ai = new AiService(prisma, conversations, messages, hub, aiGate, llm, logger);
   const autoReply = new AutoReplyService(
     redis,
@@ -304,6 +309,7 @@ export async function createContainer(
   const groups = new GroupsService(prisma, conversations, messages, hub, (userId, id) =>
     groupCalls.evict(userId, id),
   );
+  const controls = new ChatControlsService(prisma, conversations, messages, hub);
   const media = new MediaService(prisma, storage, conversations, logger);
 
   const stories = new StoriesService(prisma, storage, media, messages, logger);
@@ -355,8 +361,10 @@ export async function createContainer(
     billing,
     shop,
     orders,
+    sales,
     callNotes,
     groups,
+    controls,
     bots,
     stickers,
     stories,

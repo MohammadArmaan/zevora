@@ -111,10 +111,16 @@ function IncomingCard() {
   );
 }
 
+/** The small picture in the corner: tall like a phone on small screens, wide on larger ones. */
+const PIP_CLASS =
+  'absolute right-4 bottom-4 z-20 aspect-[9/16] w-24 cursor-pointer rounded-xl border border-white/20 object-cover shadow-lg sm:aspect-video sm:w-48';
+
 function CallWindow() {
   const s = useCallStore();
   const remoteRef = useStream(s.remoteStream);
   const localRef = useStream(s.localStream);
+  // Tap the small picture to swap the two, like Instagram: your own camera fills the screen.
+  const [swapped, setSwapped] = useState(false);
   const canShare = typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getDisplayMedia;
   if (!s.peer) return null;
 
@@ -142,13 +148,19 @@ function CallWindow() {
           autoPlay
           playsInline
           data-testid="remote-video"
+          onClick={swapped ? () => setSwapped(false) : undefined}
           className={cn(
-            'absolute inset-0 size-full bg-black',
-            s.remote.screen ? 'object-contain' : 'object-cover',
+            'bg-black',
+            swapped
+              ? PIP_CLASS
+              : cn(
+                  'absolute inset-0 size-full',
+                  s.remote.screen ? 'object-contain' : 'object-cover',
+                ),
             !remoteShowsPicture && 'invisible',
           )}
         />
-        {!remoteShowsPicture ? (
+        {!remoteShowsPicture && !swapped ? (
           <div className="absolute inset-0 grid place-items-center">
             <div className="flex flex-col items-center gap-4 text-center">
               <UserAvatar
@@ -163,7 +175,7 @@ function CallWindow() {
           </div>
         ) : null}
 
-        <div className="absolute inset-x-0 top-0 flex items-center justify-between bg-gradient-to-b from-black/60 to-transparent p-4">
+        <div className="absolute inset-x-0 top-0 z-10 flex items-center justify-between bg-gradient-to-b from-black/60 to-transparent p-4">
           <div>
             <p className="font-display font-bold">{s.peer.displayName}</p>
             <p className="text-sm text-white/75" aria-live="polite">
@@ -180,6 +192,16 @@ function CallWindow() {
           </div>
         ) : null}
 
+        {swapped && !remoteShowsPicture ? (
+          <button
+            type="button"
+            aria-label="Show their picture full screen"
+            onClick={() => setSwapped(false)}
+            className="absolute right-4 bottom-4 z-20 grid aspect-[9/16] w-24 place-items-center rounded-xl border border-white/20 bg-neutral-900 shadow-lg sm:aspect-video sm:w-48"
+          >
+            <UserAvatar name={s.peer.displayName} seed={s.peer.id} url={s.peer.avatarUrl} />
+          </button>
+        ) : null}
         {s.localStream ? (
           <video
             ref={localRef}
@@ -187,9 +209,11 @@ function CallWindow() {
             playsInline
             muted
             data-testid="local-video"
+            onClick={swapped ? undefined : () => setSwapped(true)}
+            aria-label={swapped ? undefined : 'Show your camera full screen'}
             className={cn(
-              // Tall like a phone on small screens, wide on larger ones.
-              'absolute right-4 bottom-4 aspect-[9/16] w-24 rounded-xl border border-white/20 bg-black object-cover shadow-lg sm:aspect-video sm:w-48',
+              'bg-black',
+              swapped ? 'absolute inset-0 size-full object-cover' : cn(PIP_CLASS, 'cursor-pointer'),
               !s.screenOn && '-scale-x-100',
             )}
           />

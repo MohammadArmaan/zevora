@@ -14,6 +14,7 @@ import type { SecretBox } from '../../lib/secret-box.js';
 import type { EntitlementsService } from '../billing/entitlements.service.js';
 import type { ChatSettings, ConversationsService } from '../chat/conversations.service.js';
 import type { MessagesService } from '../chat/messages.service.js';
+import { loadSellerKeys } from './seller-keys.js';
 import {
   paymentSignature,
   signatureMatches,
@@ -234,6 +235,55 @@ export class OrdersService {
     return toDto(await this.mine(buyerId, orderId));
   }
 
+  /** The seller sends the money back and the stock goes back on sale. */
+  async refund(sellerId: string, orderId: string): Promise<void> {
+    const order = await this.prisma.order.findFirst({
+      where: { id: orderId, sellerId },
+      include: { tickets: true },
+    });
+    if (!order) throw new AppError('NOT_FOUND', 'Order not found');
+    if (order.status !== 'PAID' || !order.razorpayPaymentId) {
+      throw new AppError('CONFLICT', 'Only a paid order can be refunded');
+    }
+    // Claimed first, so two clicks cannot send the money twice. Nothing can be checked in
+    // once it is claimed, and a used ticket cannot be refunded.
+    const claimed = await this.prisma.order.updateMany({
+      where: { id: order.id, status: 'PAID', tickets: { none: { checkedInAt: { not: null } } } },
+      data: { status: 'REFUNDED', refundedAt: new Date() },
+    });
+    if (claimed.count === 0) {
+      throw new AppError('CONFLICT', 'Some tickets were already used, so it cannot be refunded');
+    }
+    try {
+      await this.razorpay.refund(
+        await this.keys(sellerId),
+        order.razorpayPaymentId,
+        order.amountPaise,
+      );
+    } catch (error) {
+      await this.prisma.order.updateMany({
+        where: { id: order.id, status: 'REFUNDED' },
+        data: { status: 'PAID', refundedAt: null },
+      });
+      this.logger.warn({ err: error, orderId }, 'seller refund failed');
+      throw new AppError(
+        'VALIDATION_FAILED',
+        'Razorpay did not accept the refund. If you already refunded it in Razorpay, nothing more is needed.',
+      );
+    }
+    if (order.listingId) {
+      await this.prisma.listing.updateMany({
+        where: { id: order.listingId },
+        data: { quantity: { increment: order.quantity } },
+      });
+    }
+    await this.announce(
+      { ...order, status: 'REFUNDED' },
+      `${order.title}: the seller refunded your ${rupees(order.amountPaise)}. The ticket is no longer valid.`,
+      true,
+    );
+  }
+
   async get(userId: string, orderId: string): Promise<OrderDto> {
     return toDto(await this.mine(userId, orderId));
   }
@@ -428,14 +478,18 @@ export class OrdersService {
       this.prisma.sellerAccount.findUnique({ where: { userId: sellerId } }),
     ]);
     if (!account || limits.businessBots === 0) return false;
-    return this.allowLiveKeys || !account.keyId.startsWith('rzp_live_');
+    if (!this.allowLiveKeys && account.keyId.startsWith('rzp_live_')) return false;
+    // The plan's orders per month, counting holds so a rush cannot overshoot it.
+    const monthStart = new Date();
+    monthStart.setUTCDate(1);
+    monthStart.setUTCHours(0, 0, 0, 0);
+    const used = await this.prisma.order.count({
+      where: { sellerId, status: { in: ['PENDING', 'PAID'] }, createdAt: { gte: monthStart } },
+    });
+    return used < limits.ordersPerMonth;
   }
 
-  private async keys(sellerId: string): Promise<SellerKeys> {
-    const account = await this.prisma.sellerAccount.findUnique({ where: { userId: sellerId } });
-    if (!this.box || !account) {
-      throw new AppError('SERVICE_UNAVAILABLE', 'This seller cannot take payments right now');
-    }
-    return { keyId: account.keyId, keySecret: this.box.open(account.keySecretEnc, sellerId) };
+  private keys(sellerId: string): Promise<SellerKeys> {
+    return loadSellerKeys(this.prisma, this.box, sellerId);
   }
 }
