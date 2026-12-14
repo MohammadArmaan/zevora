@@ -37,10 +37,16 @@ const imgflipSchema = z.object({
   }),
 });
 const image = z.object({ url: z.url() });
+const maybeImage = z.object({ url: z.string().optional() }).optional();
+/** GIPHY leaves some sizes out of some GIFs, so only the preview is required. */
 const giphyItem = z.object({
   id: z.string(),
   title: z.string().default(''),
-  images: z.object({ fixed_width: image, downsized: image }),
+  images: z.object({
+    fixed_width: image,
+    downsized: maybeImage,
+    downsized_medium: maybeImage,
+  }),
 });
 
 const redditSchema = z.object({
@@ -148,8 +154,14 @@ export class WebContentSource implements ContentSource {
       rating: 'pg-13',
       ...(query ? { q: query } : {}),
     }).toString();
-    const { data } = z.object({ data: z.array(giphyItem) }).parse(await getJson(url.toString()));
-    return data.map((g) => ({ id: g.id, title: g.title, previewUrl: g.images.fixed_width.url }));
+    const { data } = z.object({ data: z.array(z.unknown()) }).parse(await getJson(url.toString()));
+    // One odd entry must not spoil the rest.
+    return data.flatMap((raw) => {
+      const g = giphyItem.safeParse(raw);
+      return g.success
+        ? [{ id: g.data.id, title: g.data.title, previewUrl: g.data.images.fixed_width.url }]
+        : [];
+    });
   }
 
   async gifFile(id: string): Promise<RemoteFile> {
@@ -159,6 +171,9 @@ export class WebContentSource implements ContentSource {
     }
     const url = `https://api.giphy.com/v1/gifs/${id}?api_key=${encodeURIComponent(this.giphyKey)}`;
     const { data } = z.object({ data: giphyItem }).parse(await getJson(url));
-    return download(data.images.downsized.url, /(^|\.)giphy\.com$/);
+    const { downsized, downsized_medium, fixed_width } = data.images;
+    // The lightest full-size version that exists.
+    const file = downsized?.url ?? downsized_medium?.url ?? fixed_width.url;
+    return download(file, /(^|\.)giphy\.com$/);
   }
 }

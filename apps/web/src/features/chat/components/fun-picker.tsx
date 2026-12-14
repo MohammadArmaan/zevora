@@ -260,7 +260,7 @@ export function FunPicker({
                 aria-pressed={tab === name}
                 onClick={() => setTab(name)}
                 className={cn(
-                  'rounded-full px-3 py-1 text-sm font-medium',
+                  'shrink-0 rounded-full px-2.5 py-1 text-xs font-medium whitespace-nowrap',
                   tab === name ? 'bg-primary text-primary-foreground' : 'hover:bg-accent',
                 )}
               >
@@ -273,7 +273,7 @@ export function FunPicker({
                 setOpen(false);
                 setMemes(true);
               }}
-              className="rounded-full px-3 py-1 text-sm font-medium hover:bg-accent"
+              className="shrink-0 rounded-full px-2.5 py-1 text-xs font-medium whitespace-nowrap hover:bg-accent"
             >
               Make one
             </button>
@@ -307,7 +307,7 @@ export function FunPicker({
                     aria-pressed={gifKind === name}
                     onClick={() => setGifKind(name)}
                     className={cn(
-                      'rounded-full border px-2.5 py-0.5 text-xs font-medium',
+                      'rounded-full border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap',
                       gifKind === name
                         ? 'border-primary bg-primary text-primary-foreground'
                         : 'hover:bg-accent',

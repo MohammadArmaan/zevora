@@ -83,4 +83,26 @@ describe('meme feed', () => {
     expect(asked[1]).toContain('/v1/gifs/trending');
     expect(await new WebContentSource(undefined).gifs('hi', 'sticker')).toEqual([]);
   });
+
+  it('copes with GIFs that GIPHY sends without a downsized version', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
+        Promise.resolve(
+          Response.json({
+            data: [
+              {
+                id: 'a',
+                title: 't',
+                images: { fixed_width: { url: 'https://media.giphy.com/a.gif' } },
+              },
+              { id: 'b', title: 'broken', images: {} },
+            ],
+          }),
+        ),
+      ),
+    );
+    const found = await new WebContentSource('k').gifs('');
+    expect(found.map((g) => g.id)).toEqual(['a']);
+  });
 });
