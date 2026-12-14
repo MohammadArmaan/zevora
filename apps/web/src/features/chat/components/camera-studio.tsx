@@ -1,6 +1,19 @@
 'use client';
 
-import { Check, Eraser, FlipHorizontal2, Pencil, RotateCcw, Undo2, X } from 'lucide-react';
+import {
+  Check,
+  Crop,
+  Eraser,
+  FlipHorizontal2,
+  Pencil,
+  RotateCcw,
+  Timer,
+  Undo2,
+  X,
+  Zap,
+  ZapOff,
+  ZoomIn,
+} from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
@@ -28,6 +41,51 @@ const SIZES = [0.006, 0.012, 0.024];
 /** Videos can be up to 50 MB; 90 s at this rate stays well under it. */
 const MAX_RECORDING_MS = 90_000;
 const VIDEO_BITS = 2_500_000;
+/** Shapes to shoot in; Auto uses whatever the camera gives. */
+const RATIOS = [
+  { key: 'auto', label: 'Auto', value: null },
+  { key: '9:16', label: '9:16', value: 9 / 16 },
+  { key: '16:9', label: '16:9', value: 16 / 9 },
+  { key: '1:1', label: '1:1', value: 1 },
+  { key: '4:5', label: '4:5', value: 4 / 5 },
+] as const;
+/** Self-timer choices in seconds. */
+const TIMERS = [0, 3, 5, 10] as const;
+
+/** What a camera can do beyond the basics (zoom and torch are not in every browser's types). */
+interface CameraCaps {
+  zoom?: { min: number; max: number; step: number };
+  torch?: boolean;
+}
+function capsOf(stream: MediaStream): CameraCaps {
+  const track = stream.getVideoTracks()[0];
+  const found = (track?.getCapabilities?.() ?? {}) as unknown as {
+    zoom?: { min: number; max: number; step?: number };
+    torch?: boolean;
+  };
+  return {
+    ...(found.zoom && found.zoom.max > found.zoom.min
+      ? { zoom: { min: found.zoom.min, max: found.zoom.max, step: found.zoom.step ?? 0.1 } }
+      : {}),
+    ...(found.torch ? { torch: true } : {}),
+  };
+}
+const applyTrack = (track: MediaStreamTrack, setting: { zoom: number } | { torch: boolean }) =>
+  track
+    .applyConstraints({ advanced: [setting] } as unknown as MediaTrackConstraints)
+    .catch(() => undefined);
+
+/** The centred part of a picture that has the given shape, zoomed in by `zoom`. */
+function cropOf(width: number, height: number, shape: number, zoom: number) {
+  let sw = width;
+  let sh = height;
+  if (width / height > shape) sw = height * shape;
+  else sh = width / shape;
+  sw /= zoom;
+  sh /= zoom;
+  return { sx: (width - sw) / 2, sy: (height - sh) / 2, sw, sh };
+}
+
 /** Holding the shutter this long starts a video. */
 const HOLD_MS = 400;
 
@@ -128,6 +186,7 @@ export function CameraDialog({
 
 function Studio({ onClose, onCapture }: { onClose: () => void; onCapture: (file: File) => void }) {
   const video = useRef<HTMLVideoElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
   const [media, setMedia] = useState<MediaStream | null>(null);
   const [facing, setFacing] = useState<'user' | 'environment'>('user');
   const [canFlip, setCanFlip] = useState(false);
@@ -138,12 +197,28 @@ function Studio({ onClose, onCapture }: { onClose: () => void; onCapture: (file:
   const [elapsed, setElapsed] = useState(0);
   const [shot, setShot] = useState<Shot | null>(null);
   const [filtering] = useState(canFilterCanvas);
+  const [ratioKey, setRatioKey] = useState<(typeof RATIOS)[number]['key']>('auto');
+  const [native, setNative] = useState(16 / 9);
+  const [space, setSpace] = useState<{ w: number; h: number } | null>(null);
+  const [timer, setTimer] = useState<(typeof TIMERS)[number]>(0);
+  const [count, setCount] = useState<number | null>(null);
+  const [flash, setFlash] = useState(false);
+  const [screenFlash, setScreenFlash] = useState(false);
+  const [caps, setCaps] = useState<CameraCaps>({});
+  const [zoom, setZoom] = useState(1);
 
   const recorder = useRef<MediaRecorder | null>(null);
   const stopPipeline = useRef<() => void>(() => undefined);
   const startedAt = useRef(0);
   const holdTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const countdown = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
   const heldRecording = useRef(false);
+
+  const ratio = RATIOS.find((r) => r.key === ratioKey) ?? RATIOS[0];
+  const shape = ratio.value ?? native;
+  // Cameras that can't zoom in hardware are zoomed by cropping, in the preview and the result.
+  const digital = caps.zoom ? 1 : zoom;
+  const hasTorch = caps.torch === true;
 
   // Open the camera, and again whenever the person switches sides.
   useEffect(() => {
@@ -154,6 +229,10 @@ function Studio({ onClose, onCapture }: { onClose: () => void; onCapture: (file:
       .then(async (stream) => {
         if (cancelled) return stream.getTracks().forEach((t) => t.stop());
         opened = stream;
+        const found = capsOf(stream);
+        setCaps(found);
+        setZoom(found.zoom?.min ?? 1);
+        setFlash(false);
         setMedia(stream);
         const devices = await navigator.mediaDevices.enumerateDevices().catch(() => []);
         if (!cancelled) setCanFlip(devices.filter((d) => d.kind === 'videoinput').length > 1);
@@ -174,10 +253,31 @@ function Studio({ onClose, onCapture }: { onClose: () => void; onCapture: (file:
     if (!shot && video.current && media) video.current.srcObject = media;
   }, [media, shot]);
 
+  // The preview is fitted to the chosen shape inside whatever room the screen leaves.
+  useEffect(() => {
+    const el = stage.current;
+    if (!el) return;
+    const measure = () => setSpace({ w: el.clientWidth, h: el.clientHeight });
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [shot]);
+
+  // Hardware zoom and the torch are asked of the camera itself.
+  useEffect(() => {
+    const track = media?.getVideoTracks()[0];
+    if (track && caps.zoom) void applyTrack(track, { zoom });
+  }, [media, caps.zoom, zoom]);
+  useEffect(() => {
+    const track = media?.getVideoTracks()[0];
+    if (track && hasTorch) void applyTrack(track, { torch: flash });
+  }, [media, hasTorch, flash]);
+
   useEffect(() => {
     if (!recording) return;
-    const timer = setInterval(() => setElapsed(Date.now() - startedAt.current), 200);
-    return () => clearInterval(timer);
+    const tick = setInterval(() => setElapsed(Date.now() - startedAt.current), 200);
+    return () => clearInterval(tick);
   }, [recording]);
 
   useEffect(() => {
@@ -187,17 +287,34 @@ function Studio({ onClose, onCapture }: { onClose: () => void; onCapture: (file:
   }, [onClose]);
 
   useEffect(() => () => void (shot?.kind === 'video' && URL.revokeObjectURL(shot.url)), [shot]);
-  useEffect(() => () => clearTimeout(holdTimer.current), []);
+  useEffect(
+    () => () => {
+      clearTimeout(holdTimer.current);
+      clearInterval(countdown.current);
+    },
+    [],
+  );
 
   // ── Taking pictures and clips ──
 
-  const takePhoto = () => {
+  /** The part of the camera's picture that fits the chosen shape and zoom. */
+  const framing = (el: HTMLVideoElement) =>
+    cropOf(el.videoWidth, el.videoHeight, ratio.value ?? el.videoWidth / el.videoHeight, digital);
+
+  const takePhoto = async () => {
     const el = video.current;
     if (!el || !el.videoWidth) return;
+    // Without a torch (the front camera), the screen itself lights the person up.
+    if (flash && !hasTorch) {
+      setScreenFlash(true);
+      await new Promise((done) => setTimeout(done, 300));
+    }
+    const { sx, sy, sw, sh } = framing(el);
     const raw = document.createElement('canvas');
-    raw.width = el.videoWidth;
-    raw.height = el.videoHeight;
-    raw.getContext('2d')?.drawImage(el, 0, 0);
+    raw.width = Math.round(sw);
+    raw.height = Math.round(sh);
+    raw.getContext('2d')?.drawImage(el, sx, sy, sw, sh, 0, 0, raw.width, raw.height);
+    setScreenFlash(false);
     setShot({ kind: 'photo', raw });
   };
 
@@ -209,17 +326,19 @@ function Studio({ onClose, onCapture }: { onClose: () => void; onCapture: (file:
       return void toast.error('Video recording is not supported in this browser');
     }
     let source = media;
-    if (filter !== 'none' && filtering && el.videoWidth) {
-      // Draw each frame through the filter and record that, so the clip looks like the preview.
+    const filtered = filter !== 'none' && filtering;
+    if ((filtered || ratio.value !== null || digital > 1) && el.videoWidth) {
+      // Draw each frame cropped and filtered and record that, so the clip looks like the preview.
+      const { sx, sy, sw, sh } = framing(el);
       const canvas = document.createElement('canvas');
-      canvas.width = el.videoWidth;
-      canvas.height = el.videoHeight;
+      canvas.width = Math.round(sw / 2) * 2;
+      canvas.height = Math.round(sh / 2) * 2;
       const context = canvas.getContext('2d');
       if (context) {
         let frame = 0;
         const draw = () => {
-          context.filter = FILTERS[filter].css;
-          context.drawImage(el, 0, 0, canvas.width, canvas.height);
+          context.filter = filtered ? FILTERS[filter].css : 'none';
+          context.drawImage(el, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
           frame = requestAnimationFrame(draw);
         };
         draw();
@@ -261,11 +380,33 @@ function Studio({ onClose, onCapture }: { onClose: () => void; onCapture: (file:
     if (recording && elapsed >= MAX_RECORDING_MS) recorder.current?.stop();
   }, [recording, elapsed]);
 
+  const cancelCountdown = () => {
+    clearInterval(countdown.current);
+    setCount(null);
+  };
+  const startCountdown = (then: () => void) => {
+    let left: number = timer;
+    setCount(left);
+    countdown.current = setInterval(() => {
+      left -= 1;
+      if (left > 0) return setCount(left);
+      cancelCountdown();
+      then();
+    }, 1000);
+  };
+
   // ── The shutter: tap for a photo, hold to record, or tap to start/stop in Video mode ──
 
+  const tap = () => {
+    if (count !== null) return cancelCountdown();
+    if (recording) return stopRecording();
+    const go = mode === 'photo' ? () => void takePhoto() : startRecording;
+    if (timer > 0) startCountdown(go);
+    else go();
+  };
   const pressShutter = () => {
     heldRecording.current = false;
-    if (mode !== 'photo' || recording) return;
+    if (mode !== 'photo' || recording || count !== null || timer > 0) return;
     holdTimer.current = setTimeout(() => {
       heldRecording.current = true;
       startRecording();
@@ -277,9 +418,7 @@ function Studio({ onClose, onCapture }: { onClose: () => void; onCapture: (file:
       heldRecording.current = false;
       return stopRecording();
     }
-    if (mode === 'photo') return takePhoto();
-    if (recording) stopRecording();
-    else startRecording();
+    tap();
   };
 
   if (error) {
@@ -336,19 +475,50 @@ function Studio({ onClose, onCapture }: { onClose: () => void; onCapture: (file:
     );
   }
 
+  const box = space
+    ? space.w / space.h > shape
+      ? { width: space.h * shape, height: space.h }
+      : { width: space.w, height: space.w / shape }
+    : { width: '100%', height: '100%' };
+  const zoomRange = caps.zoom
+    ? { min: caps.zoom.min, max: Math.min(caps.zoom.max, 10), step: caps.zoom.step || 0.1 }
+    : { min: 1, max: 4, step: 0.1 };
+  const busy = recording || count !== null;
+
   return (
     <Frame>
-      <div className="relative min-h-0 flex-1 bg-black">
-        <video
-          ref={video}
-          autoPlay
-          muted
-          playsInline
-          aria-label="Camera preview"
-          style={{ filter: FILTERS[filter].css }}
-          className={cn('size-full object-contain', facing === 'user' && '-scale-x-100')}
-        />
-        <div className="absolute inset-x-0 top-0 flex items-center justify-between p-3">
+      {screenFlash ? <div className="pointer-events-none fixed inset-0 z-[90] bg-white" /> : null}
+      <div ref={stage} className="relative min-h-0 flex-1 bg-black">
+        <div
+          className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 overflow-hidden"
+          style={box}
+        >
+          <video
+            ref={video}
+            autoPlay
+            muted
+            playsInline
+            aria-label="Camera preview"
+            onLoadedMetadata={(e) =>
+              e.currentTarget.videoHeight &&
+              setNative(e.currentTarget.videoWidth / e.currentTarget.videoHeight)
+            }
+            style={{
+              filter: FILTERS[filter].css,
+              transform: `scale(${digital}) scaleX(${facing === 'user' ? -1 : 1})`,
+            }}
+            className="size-full object-cover"
+          />
+        </div>
+        {count !== null ? (
+          <div
+            aria-live="assertive"
+            className="pointer-events-none absolute inset-0 grid place-items-center text-8xl font-bold drop-shadow-lg"
+          >
+            {count}
+          </div>
+        ) : null}
+        <div className="absolute inset-x-0 top-0 flex items-center justify-between gap-2 p-3">
           <RoundButton label="Close camera" onClick={onClose}>
             <X />
           </RoundButton>
@@ -357,8 +527,41 @@ function Studio({ onClose, onCapture }: { onClose: () => void; onCapture: (file:
               <span className="size-2.5 animate-pulse rounded-full bg-red-500" />
               {formatDuration(elapsed)}
             </span>
-          ) : null}
-          {canFlip && !recording ? (
+          ) : (
+            <div className="flex items-center gap-2">
+              <RoundButton
+                label={flash ? 'Turn flash off' : 'Turn flash on'}
+                active={flash}
+                onClick={() => setFlash((f) => !f)}
+              >
+                {flash ? <Zap /> : <ZapOff />}
+              </RoundButton>
+              <PillButton
+                label={`Self-timer: ${timer ? `${timer} seconds` : 'off'}. Change`}
+                active={timer > 0}
+                disabled={busy}
+                onClick={() =>
+                  setTimer((t) => TIMERS[(TIMERS.indexOf(t) + 1) % TIMERS.length] ?? 0)
+                }
+              >
+                <Timer className="size-4" /> {timer ? `${timer}s` : null}
+              </PillButton>
+              <PillButton
+                label={`Shape: ${ratio.label}. Change`}
+                disabled={busy}
+                onClick={() =>
+                  setRatioKey(
+                    (key) =>
+                      RATIOS[(RATIOS.findIndex((r) => r.key === key) + 1) % RATIOS.length]?.key ??
+                      'auto',
+                  )
+                }
+              >
+                <Crop className="size-4" /> {ratio.label}
+              </PillButton>
+            </div>
+          )}
+          {canFlip && !busy ? (
             <RoundButton
               label={facing === 'user' ? 'Switch to back camera' : 'Switch to front camera'}
               onClick={() => setFacing((f) => (f === 'user' ? 'environment' : 'user'))}
@@ -369,6 +572,20 @@ function Studio({ onClose, onCapture }: { onClose: () => void; onCapture: (file:
             <span className="size-10" />
           )}
         </div>
+        <label className="absolute bottom-3 left-1/2 flex w-[min(20rem,90%)] -translate-x-1/2 items-center gap-2 rounded-full bg-black/55 px-3 py-1.5 text-xs font-semibold backdrop-blur">
+          <ZoomIn className="size-4 shrink-0" />
+          <input
+            type="range"
+            aria-label="Zoom"
+            min={zoomRange.min}
+            max={zoomRange.max}
+            step={zoomRange.step}
+            value={zoom}
+            onChange={(e) => setZoom(Number(e.target.value))}
+            className="min-w-0 flex-1 accent-white"
+          />
+          <span className="w-9 text-right tabular-nums">{zoom.toFixed(1)}×</span>
+        </label>
       </div>
       <div className="space-y-3 bg-black px-3 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
         {filtering && !recording ? <FilterStrip value={filter} onChange={setFilter} /> : null}
@@ -384,6 +601,7 @@ function Studio({ onClose, onCapture }: { onClose: () => void; onCapture: (file:
                 type="button"
                 role="tab"
                 aria-selected={mode === m}
+                disabled={count !== null}
                 onClick={() => setMode(m)}
                 className={cn(
                   'rounded-full px-3 py-1 font-semibold uppercase tracking-wide',
@@ -400,11 +618,15 @@ function Studio({ onClose, onCapture }: { onClose: () => void; onCapture: (file:
             type="button"
             disabled={!media}
             aria-label={
-              mode === 'photo'
-                ? 'Take photo. Hold to record video.'
-                : recording
-                  ? 'Stop recording'
-                  : 'Start recording'
+              count !== null
+                ? 'Cancel timer'
+                : mode === 'photo'
+                  ? timer
+                    ? 'Take photo with timer'
+                    : 'Take photo. Hold to record video.'
+                  : recording
+                    ? 'Stop recording'
+                    : 'Start recording'
             }
             onPointerDown={pressShutter}
             onPointerUp={releaseShutter}
@@ -418,9 +640,7 @@ function Studio({ onClose, onCapture }: { onClose: () => void; onCapture: (file:
             onKeyDown={(e) => {
               if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault();
-                if (mode === 'photo') takePhoto();
-                else if (recording) stopRecording();
-                else startRecording();
+                tap();
               }
             }}
             className="grid size-[4.5rem] touch-none place-items-center rounded-full border-4 border-white disabled:opacity-40"
@@ -429,7 +649,7 @@ function Studio({ onClose, onCapture }: { onClose: () => void; onCapture: (file:
               className={cn(
                 'block transition-all',
                 mode === 'video' || recording ? 'bg-red-500' : 'bg-white',
-                recording ? 'size-6 rounded-md' : 'size-14 rounded-full',
+                recording || count !== null ? 'size-6 rounded-md' : 'size-14 rounded-full',
               )}
             />
           </button>
@@ -485,6 +705,36 @@ function RoundButton({
   );
 }
 
+function PillButton({
+  label,
+  onClick,
+  active = false,
+  disabled = false,
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  active?: boolean;
+  disabled?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      disabled={disabled}
+      onClick={onClick}
+      className={cn(
+        'flex h-10 items-center gap-1 rounded-full px-3 text-xs font-bold backdrop-blur disabled:opacity-40',
+        active ? 'bg-white text-black' : 'bg-black/50 text-white hover:bg-black/70',
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
 function FilterStrip({
   value,
   onChange,
@@ -496,7 +746,7 @@ function FilterStrip({
     <div
       role="radiogroup"
       aria-label="Filter"
-      className="scroll-slim flex gap-2 overflow-x-auto pb-1"
+      className="scroll-slim flex gap-2 overflow-x-auto pb-1 [&>:first-child]:ml-auto [&>:last-child]:mr-auto"
     >
       {(Object.keys(FILTERS) as FilterKey[]).map((key) => (
         <button
