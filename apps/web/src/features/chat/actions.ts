@@ -284,6 +284,34 @@ export async function markRead(
   }
 }
 
+/** Closes every alert still showing (page and service worker) and clears the app badge. */
+export async function clearNotifications(): Promise<void> {
+  try {
+    if ('serviceWorker' in navigator) {
+      const registration = await navigator.serviceWorker.getRegistration();
+      const shown = (await registration?.getNotifications()) ?? [];
+      for (const notification of shown) notification.close();
+    }
+    const nav = navigator as Navigator & { clearAppBadge?: () => Promise<void> };
+    await nav.clearAppBadge?.();
+  } catch {
+    // Alerts are a convenience; never fail reading over them.
+  }
+}
+
+/** Reads every chat on the server (even ones not loaded here) and clears notifications. */
+export async function markAllRead(queryClient: QueryClient): Promise<void> {
+  queryClient.setQueryData<ConversationDto[]>(keys.conversations, (list) =>
+    list?.map((c) => (c.unreadCount > 0 ? { ...c, unreadCount: 0 } : c)),
+  );
+  try {
+    await api('/conversations/read-all', { method: 'POST', body: {} });
+  } catch {
+    void queryClient.invalidateQueries({ queryKey: keys.conversations });
+  }
+  await clearNotifications();
+}
+
 export function sendTyping(conversationId: string, isTyping: boolean) {
   liveSocket.connected()?.emit(isTyping ? 'typing:start' : 'typing:stop', { conversationId });
 }

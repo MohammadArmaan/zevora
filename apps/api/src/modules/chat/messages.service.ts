@@ -840,6 +840,18 @@ export class MessagesService {
     }
   }
 
+  /** Reads every chat with unread messages (also ones the client has not loaded). */
+  async markAllRead(userId: string): Promise<number> {
+    const members = await this.prisma.conversationMember.findMany({
+      where: { userId, leftAt: null, unreadCount: { gt: 0 } },
+      select: { conversationId: true, conversation: { select: { lastSeq: true } } },
+    });
+    for (const member of members) {
+      await this.markRead(userId, member.conversationId, Number(member.conversation.lastSeq));
+    }
+    return members.length;
+  }
+
   /** Marks everything up to `upToSeq` as read; the unread count is recomputed, not trusted. */
   async markRead(userId: string, conversationId: string, upToSeq: number): Promise<number> {
     const member = await this.conversations.requireMember(userId, conversationId);

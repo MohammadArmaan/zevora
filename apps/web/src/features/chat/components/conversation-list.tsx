@@ -32,7 +32,7 @@ import { useMe } from '@/features/auth/api';
 import { errorMessage } from '@/lib/api/errors';
 import { cn } from '@/lib/utils';
 import { useChatStore } from '@/stores/chat-store';
-import { markRead } from '../actions';
+import { markAllRead, markRead } from '../actions';
 import { aiApi } from '../ai';
 import { useChatControls } from '../controls';
 import { useConversations } from '../api';
@@ -230,9 +230,7 @@ export function ConversationList() {
               aria-label="Mark all chats as read"
               title="Mark all as read"
               onClick={() => {
-                for (const c of data ?? []) {
-                  if (c.unreadCount > 0) void markRead(queryClient, c.id, c.lastSeq);
-                }
+                void markAllRead(queryClient);
                 toast.success('All caught up');
               }}
             >

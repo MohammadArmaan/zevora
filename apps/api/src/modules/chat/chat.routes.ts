@@ -113,6 +113,10 @@ export function chatRouter({
     res.json(await conversations.setAppearance(authOf(req).userId, idParam(req.params.id), input));
   });
 
+  router.post('/conversations/read-all', async (req, res) => {
+    res.json({ conversations: await messages.markAllRead(authOf(req).userId) });
+  });
+
   router.post('/conversations/:id/read', async (req, res) => {
     const conversationId = idParam(req.params.id);
     const { upToSeq } = parse(markReadInputSchema.omit({ conversationId: true }), req.body);

@@ -373,6 +373,15 @@ describe.skipIf(!integrationEnabled)('conversations & messages (REST)', () => {
       await sendVia(ctx, bob, id, 'reply').expect(201);
       expect(await unread(bob)).toBe(0);
     });
+
+    it('reads every chat at once', async () => {
+      const first = await direct(ctx, ada, bob);
+      for (let i = 0; i < 2; i++) await sendVia(ctx, ada, first.id, `a${i}`).expect(201);
+      const done = await api().post('/api/v1/conversations/read-all').set(bob.auth).expect(200);
+      expect(done.body.conversations).toBeGreaterThanOrEqual(1);
+      const after = await api().get(`/api/v1/conversations/${first.id}`).set(bob.auth).expect(200);
+      expect(after.body.unreadCount).toBe(0);
+    });
   });
 
   describe('sync', () => {
