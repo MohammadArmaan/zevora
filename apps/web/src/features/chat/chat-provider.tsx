@@ -3,6 +3,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, type ReactNode } from 'react';
+import { armRingtone } from '../calls/ringtone';
 import { setDraftOwner } from './drafts';
 import { endSessionLocally, refreshSession } from '@/lib/auth/session';
 import { useAuthStore } from '@/stores/auth-store';
@@ -49,6 +50,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const me = useMe().data;
   const wantsAlerts = me?.profile.preferences.desktopNotifications;
   const meId = me?.id;
+  // Lets a call ring out loud later, once the person has touched the page.
+  useEffect(() => armRingtone(), []);
   // Tells the chat list which account's unsent drafts to show.
   useEffect(() => {
     if (meId) setDraftOwner(meId);

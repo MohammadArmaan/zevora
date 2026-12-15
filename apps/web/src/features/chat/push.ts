@@ -15,9 +15,14 @@ const decodeKey = (value: string) => {
  * it re-uses the existing subscription. Does nothing where push isn't available.
  */
 export async function enablePush(): Promise<void> {
-  if (!supported() || Notification.permission !== 'granted') return;
+  if (!supported()) {
+    throw new Error(
+      'This device cannot get background alerts. On an iPhone, add Zevora to the Home Screen first.',
+    );
+  }
+  if (Notification.permission !== 'granted') return;
   const { publicKey } = await api('/push/key', { schema: pushKeySchema });
-  if (!publicKey) return;
+  if (!publicKey) throw new Error('Background alerts are not set up on the server yet.');
   await navigator.serviceWorker.register('/sw.js');
   const registration = await navigator.serviceWorker.ready;
   const subscription =

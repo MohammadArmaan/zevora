@@ -241,9 +241,15 @@ export function NotificationsPanel() {
       return void toast.error('Notifications are blocked. Allow them in your browser settings.');
     }
     save({ desktopNotifications: true });
-    void enablePush().catch(() =>
-      toast.error('Alerts will only show while Zevora is open on this device.'),
-    );
+    void enablePush()
+      .then(() => toast.success('Calls and messages will alert you even when Zevora is closed.'))
+      .catch((error: unknown) =>
+        toast.error(
+          error instanceof Error && error.message
+            ? error.message
+            : 'Alerts will only show while Zevora is open on this device.',
+        ),
+      );
   };
 
   return (
@@ -258,7 +264,7 @@ export function NotificationsPanel() {
       <PreferenceSwitch
         id="desktop"
         title="Notifications"
-        hint="Alerts for new messages when Zevora is in the background or closed."
+        hint="Alerts for new messages and incoming calls when Zevora is in the background or closed. Turn this on for each device you use."
         checked={prefs.desktopNotifications}
         onChange={(on) => void toggleDesktop(on)}
       />
