@@ -1,4 +1,7 @@
-import { countPlaintext, encryptExistingData } from '@zevora/db';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { countPlaintext, encryptExistingData, FieldCipher, parseEncryptionKeys } from '@zevora/db';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { direct, makeUser, sendVia, type ChatUser } from '../../__tests__/chat.js';
@@ -149,7 +152,8 @@ describe.skipIf(!integrationEnabled)('message encryption at rest', () => {
     expect(dry.find((r) => r.table === 'messages')).toMatchObject({ rows: 2, changed: 2 });
     expect(JSON.stringify(await raw())).toContain('old text');
 
-    await encryptExistingData({ ...options, apply: true });
+    const backupFile = join(mkdtempSync(join(tmpdir(), 'zv-')), 'backup.enc');
+    await encryptExistingData({ ...options, apply: true, backupFile });
     const dump = JSON.stringify(await raw());
     expect(dump).not.toContain('old text');
     expect(dump).not.toContain('Old lunch');
@@ -164,7 +168,20 @@ describe.skipIf(!integrationEnabled)('message encryption at rest', () => {
     expect(times[0]!.updated_at.toISOString()).toBe('2020-01-01T00:00:00.000Z');
 
     // Running it again finds nothing left to do.
-    const again = await encryptExistingData({ ...options, apply: true });
+    // The backup holds the originals (encrypted), so the change can always be reversed.
+    const saved = readFileSync(backupFile, 'utf8').trim();
+    expect(saved).not.toContain('old text');
+    const keyed = new FieldCipher(parseEncryptionKeys(options.keys));
+    const backup = JSON.parse(keyed.decrypt(saved)!) as {
+      backup: Array<{ original: { body?: string } }>;
+    };
+    expect(backup.backup.map((b) => b.original.body).filter(Boolean)).toContain('old text नमस्ते');
+
+    const again = await encryptExistingData({
+      ...options,
+      apply: true,
+      backupFile: join(mkdtempSync(join(tmpdir(), 'zv-')), 'again.enc'),
+    });
     expect(again.every((r) => r.changed === 0)).toBe(true);
     expect(JSON.stringify(await history(bob, chat.id))).toBe(before);
   });

@@ -75,29 +75,37 @@ The order matters. Do not skip steps.
    messages are stored encrypted. Old ones are still plain and still readable.
 4. **Put the same key in the local `.env`** (uncomment the prepared line). Do this only after
    step 3, so local and Render never disagree.
-5. **Snapshot the database.** In the Neon console create a **branch** of the production branch.
-   It is the instant rollback point. It contains plain text, so delete it once you have verified
-   everything below.
-6. **Dry run** (writes nothing):
+5. **Dry run** (writes nothing):
    `pnpm --filter @zevora/api exec tsx --env-file ../../.env src/scripts/encrypt-existing.ts`
    It prints how many rows per table would change.
-7. **Apply:** the same command with `--apply`. It runs in **one transaction** (any problem
-   changes nothing), proves every value decrypts back to the original before writing, skips
-   values that are already encrypted (so it is safe to run twice), and keeps each message's
-   original edit time.
-8. **Verify.** The script ends with `plain-text rows remaining`; every number must be `0`. Open
-   the app and check an old chat, a poll, a location, a file name and a group name. Then check
-   the database directly (for example in Neon's SQL editor): `SELECT body FROM messages LIMIT 5`
-   should show `zv1:k1:…`.
-9. **Delete the Neon branch** from step 5.
+6. **Apply:** the same command with `--apply`. Safeguards, all automatic:
+   - Everything runs in **one transaction**; any problem changes nothing.
+   - Every value is proven to decrypt back to the original before it is written.
+   - Before the transaction can commit, every changed row is **read back inside it** and
+     compared with its original; a single difference rolls the whole thing back.
+   - A **backup of the original values** is saved to `~/zevora-encryption-backup-<time>.enc`
+     (mode 600, outside the repo, itself encrypted with the key) before the commit. If it cannot
+     be written, nothing changes.
+   - Values already encrypted are skipped, so running it twice is safe.
+   - Each message keeps its original edit time.
+7. **Verify.** The script ends with `plain-text rows remaining`; every number must be `0`. Open
+   the app and check an old chat, a poll, a location, a file name and a group name. Then in the
+   database: `SELECT body FROM messages WHERE body IS NOT NULL AND body NOT LIKE 'zv1:%'` returns
+   no rows.
+8. **Keep the backup file** somewhere safe until you are happy (it is useless without the key,
+   and so is the database). Neon's own point-in-time restore on the same branch is a second
+   safety net while its history window lasts; check your plan's window in the Neon console.
 
 ### Rolling back
 
-- _Before step 7:_ remove `MESSAGE_ENCRYPTION_KEYS` from Render. New messages stop being
-  encrypted; anything already encrypted shows as unavailable until the key is restored, so
-  prefer simply leaving the key in place.
-- _After step 7:_ restore from the Neon branch (branch restore or point-in-time restore).
-  Messages sent after the snapshot would be lost, so only do this if something is wrong.
+Encryption is reversible with the key, so nothing is lost:
+
+- _Before step 6:_ nothing was changed. Removing the key from Render stops new messages from
+  being encrypted, but anything already encrypted shows as unavailable until the key is
+  restored, so prefer leaving the key in place.
+- _After step 6:_ the app keeps working. If a problem is found, the backup file holds every
+  original value (decrypt it with the key); ask for a restore script, or use Neon's
+  point-in-time restore on the same branch if the window still covers the change.
 
 ## Key rotation
 

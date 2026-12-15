@@ -1,3 +1,4 @@
+import { writeFileSync } from 'node:fs';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient, type Prisma } from './generated/prisma/client.js';
 import { FieldCipher, parseEncryptionKeys } from './field-encryption.js';
@@ -15,6 +16,11 @@ export interface BackfillOptions {
   keys: string | undefined;
   /** Without this it only reports what it would change. */
   apply: boolean;
+  /**
+   * Where to save the original values (themselves encrypted) before anything is written, so a
+   * change can always be reversed with the key. Required with `apply`.
+   */
+  backupFile?: string;
   log?: (line: string) => void;
 }
 
@@ -58,7 +64,31 @@ export async function encryptExistingData(options: BackfillOptions): Promise<Bac
     return { _enc: sealed };
   };
 
+  /** Whether a stored value, once decrypted, equals what the row held before. */
+  const matchesOriginal = (field: string, stored: unknown, original: unknown): boolean => {
+    if (field === 'metadata') {
+      if (!isPlain(stored) || !isPlain(original)) return false;
+      const keys = new Set([...Object.keys(stored), ...Object.keys(original)]);
+      for (const key of keys) {
+        const was = original[key];
+        const now = stored[key];
+        const sealed = isPlain(now) && typeof now._enc === 'string' ? now._enc : undefined;
+        if ((META_KEYS as readonly string[]).includes(key) && sealed !== undefined) {
+          if (cipher.decrypt(sealed) !== JSON.stringify(was)) return false;
+        } else if (JSON.stringify(now) !== JSON.stringify(was)) return false;
+      }
+      return true;
+    }
+    if (field === 'evidence') {
+      const sealed = isPlain(stored) && typeof stored._enc === 'string' ? stored._enc : undefined;
+      return sealed !== undefined && cipher.decrypt(sealed) === JSON.stringify(original);
+    }
+    return typeof stored === 'string' && cipher.decrypt(stored) === original;
+  };
+
+  const backup: Array<{ table: string; id: string; original: Record<string, unknown> }> = [];
   const reports: BackfillReport[] = [];
+  if (options.apply && !options.backupFile) throw new Error('--apply needs a backup file');
   try {
     await prisma.$transaction(
       async (tx) => {
@@ -69,6 +99,7 @@ export async function encryptExistingData(options: BackfillOptions): Promise<Bac
           write: (id: string, data: Record<string, unknown>) => Promise<unknown>,
         ) => {
           const report: BackfillReport = { table, rows: 0, changed: 0 };
+          const originals = new Map<string, Record<string, unknown>>();
           let cursor: string | undefined;
           for (;;) {
             const rows = await read(cursor);
@@ -78,9 +109,40 @@ export async function encryptExistingData(options: BackfillOptions): Promise<Bac
               const data = plan(row);
               if (!data) continue;
               report.changed++;
-              if (options.apply) await write(row.id, data);
+              if (!options.apply) continue;
+              const before: Record<string, unknown> = {};
+              for (const key of Object.keys(data)) {
+                if (key !== 'updatedAt') before[key] = (row as Record<string, unknown>)[key];
+              }
+              originals.set(row.id, before);
+              backup.push({ table, id: row.id, original: before });
+              await write(row.id, data);
             }
             cursor = rows[rows.length - 1]!.id;
+          }
+          if (options.apply) {
+            // Read everything back inside the transaction: any difference rolls it all back.
+            let again: string | undefined;
+            let seen = 0;
+            for (;;) {
+              const rows = await read(again);
+              if (rows.length === 0) break;
+              for (const row of rows) {
+                const before = originals.get(row.id);
+                if (!before) continue;
+                seen++;
+                for (const [field, original] of Object.entries(before)) {
+                  if (!matchesOriginal(field, (row as Record<string, unknown>)[field], original)) {
+                    throw new Error(
+                      `${table} ${row.id}: ${field} does not decrypt to the original`,
+                    );
+                  }
+                }
+              }
+              again = rows[rows.length - 1]!.id;
+            }
+            if (seen !== originals.size)
+              throw new Error(`${table}: rows went missing during the check`);
           }
           reports.push(report);
           log(
@@ -214,6 +276,14 @@ export async function encryptExistingData(options: BackfillOptions): Promise<Bac
           },
           (id, data) => tx.conversation.update({ where: { id }, data: data }),
         );
+
+        if (options.apply && options.backupFile) {
+          // Saved (encrypted with the same key) before the transaction can commit: if this
+          // fails nothing is changed, and if it succeeds every original value is recoverable.
+          const sealed = cipher.encrypt(JSON.stringify({ at: new Date().toISOString(), backup }));
+          writeFileSync(options.backupFile, `${sealed}\n`, { mode: 0o600, flag: 'wx' });
+          log(`backup of ${backup.length} original rows saved to ${options.backupFile}`);
+        }
       },
       { timeout: 120_000, maxWait: 20_000 },
     );
