@@ -52,6 +52,9 @@ const toDto = (state: GroupCallState): GroupCallDto => ({
 export class GroupCallsService {
   /** Set by the container: whatever has to wrap up when a call is over. */
   onEnded?: (conversationId: string) => Promise<void>;
+  /** Push hooks (set up in the container): a group call began / is over. */
+  onStarted?: (call: { conversationId: string; kind: CallKind; startedBy: string }) => void;
+  onFinished?: (conversationId: string, startedBy: string) => void;
   /** Which call each socket is on, so a dropped connection frees its seat. */
   private readonly socketCalls = new Map<string, string>();
 
@@ -213,6 +216,11 @@ export class GroupCallsService {
       this.hub.toUser(other, 'groupcall:incoming', { call: toDto(state.state), from });
     }
     this.announce(state.state, input.conversationId);
+    this.onStarted?.({
+      conversationId: input.conversationId,
+      kind: input.kind,
+      startedBy: userId,
+    });
     return this.mint(userId, state.state);
   }
 
@@ -305,6 +313,7 @@ export class GroupCallsService {
       .catch((error: unknown) =>
         this.logger.warn({ err: error, conversationId }, 'could not record group call'),
       );
+    this.onFinished?.(conversationId, state.startedBy);
     void this.onEnded?.(conversationId);
   }
 }

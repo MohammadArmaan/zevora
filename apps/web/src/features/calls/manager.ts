@@ -2,6 +2,7 @@ import type { CallDto, CallKind, CallSignal, IceServer } from '@zevora/contracts
 import { toast } from 'sonner';
 import { liveSocket } from '../chat/live';
 import { emitWithAck, type ChatSocket } from '../chat/socket';
+import { closeCallNotification } from './call-notifications';
 import { startRingtone, stopRingtone } from './ringtone';
 import { toPeer, useCallStore, type CallPeer } from './store';
 
@@ -177,6 +178,8 @@ function teardown() {
 }
 
 function finish(notice: string | null) {
+  const callId = useCallStore.getState().call?.id;
+  if (callId) void closeCallNotification(callId);
   teardown();
   useCallStore.getState().reset(notice);
   if (notice) {
@@ -246,6 +249,7 @@ export async function acceptCall() {
   const socket = liveSocket.connected();
   if (!call || phase !== 'incoming' || !socket) return;
   stopRingtone();
+  void closeCallNotification(call.id);
   store().patch({ phase: 'connecting' });
   let media = await getMedia(call.kind);
   if (!media && call.kind === 'VIDEO') media = await getMedia('VOICE');

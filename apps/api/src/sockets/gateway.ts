@@ -435,6 +435,9 @@ export function attachGateway(httpServer: HttpServer, deps: GatewayDeps): Gatewa
           serverTime: new Date().toISOString(),
           joinedConversationCount: conversationIds.length,
         });
+        // Opened from a call notification a moment after the invite: ring this device too.
+        const ringing = await calls.ringingFor(userId).catch(() => null);
+        if (ringing) socket.emit('call:incoming', ringing);
         log.debug({ deviceId }, 'socket connected');
       } catch (error) {
         log.error({ err: error }, 'socket initialisation failed');

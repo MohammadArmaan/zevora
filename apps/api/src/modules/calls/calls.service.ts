@@ -7,6 +7,7 @@ import type {
   CallMediaState,
   CallSignal,
   IceServer,
+  UserSummary,
 } from '@zevora/contracts';
 import type { Redis } from 'ioredis';
 import type { Env } from '../../config/env.js';
@@ -59,6 +60,16 @@ export class CallsService {
   private readonly graceTimers = new Map<string, NodeJS.Timeout>();
   /** Set by the container: whatever has to wrap up when a call is over. */
   onEnded?: (conversationId: string) => Promise<void>;
+  /** Phones that are not in the app get a push while this rings (set up in the container). */
+  onRinging?: (call: {
+    id: string;
+    conversationId: string;
+    kind: CallKind;
+    callerId: string;
+    calleeId: string;
+  }) => void;
+  /** Stops that push; `ANSWERED` when someone picked up. */
+  onRingEnded?: (callId: string, reason: CallEndReason | 'ANSWERED') => void;
 
   constructor(
     private readonly redis: Redis,
@@ -161,6 +172,13 @@ export class CallsService {
       call: toDto(state),
       from: alias ? { ...from, displayName: alias } : from,
     });
+    this.onRinging?.({
+      id: state.id,
+      conversationId: state.conversationId,
+      kind: state.kind,
+      callerId: state.callerId,
+      calleeId: state.calleeId,
+    });
     this.ringTimers.set(
       state.id,
       setTimeout(() => {
@@ -170,6 +188,23 @@ export class CallsService {
       }, RING_TIMEOUT_MS),
     );
     return { call: toDto(state), iceServers: this.iceServers(userId) };
+  }
+
+  /**
+   * A call that is still ringing for this person, so a device that connects a moment after the
+   * invite (opened from the call notification) still gets to answer it.
+   */
+  async ringingFor(userId: string): Promise<{ call: CallDto; from: UserSummary } | null> {
+    const callId = await this.redis.get(busyKey(userId));
+    const state = callId ? await this.load(callId) : null;
+    if (!state || state.status !== 'RINGING' || state.calleeId !== userId) return null;
+    const caller = await this.prisma.user.findUniqueOrThrow({
+      where: { id: state.callerId },
+      include: userSummaryInclude,
+    });
+    const from = await toUserSummary(caller, this.storage);
+    const alias = (await aliasesOf(this.prisma, userId, [state.callerId])).get(state.callerId);
+    return { call: toDto(state), from: alias ? { ...from, displayName: alias } : from };
   }
 
   async accept(
@@ -191,6 +226,7 @@ export class CallsService {
       startedAt: Date.now(),
     };
     await this.save(active);
+    this.onRingEnded?.(callId, 'ANSWERED');
     // Their other devices stop ringing; the caller can now send the offer.
     this.hub.toUserExcept(userId, socketId, 'call:answered-elsewhere', { callId });
     this.hub.toSocket(state.callerSocketId, 'call:accepted', { callId });
@@ -280,6 +316,7 @@ export class CallsService {
     this.graceTimers.delete(callId);
     await this.redis.del(busyKey(state.callerId), busyKey(state.calleeId));
 
+    this.onRingEnded?.(callId, reason);
     const durationMs = state.startedAt ? Date.now() - state.startedAt : 0;
     for (const id of [state.callerId, state.calleeId]) {
       this.hub.toUser(id, 'call:ended', { callId, reason, durationMs });

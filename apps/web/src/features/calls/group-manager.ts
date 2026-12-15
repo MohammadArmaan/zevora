@@ -5,6 +5,7 @@ import { liveSocket } from '../chat/live';
 import { emitWithAck, type ChatSocket } from '../chat/socket';
 import { useCallStore } from './store';
 import { useGroupCallStore } from './group-store';
+import { closeCallNotification } from './call-notifications';
 import { startRingtone, stopRingtone } from './ringtone';
 
 const store = () => useGroupCallStore.getState();
@@ -114,6 +115,7 @@ export async function joinGroupCall(conversationId: string) {
   const socket = guard();
   if (!socket) return;
   stopRingtone();
+  void closeCallNotification(`g-${conversationId}`);
   store().patch({ phase: 'joining', conversationId });
   const ack = await emitWithAck<GroupCallJoin>(socket, 'groupcall:join', { conversationId }).catch(
     () => null,

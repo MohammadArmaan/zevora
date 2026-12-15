@@ -329,6 +329,17 @@ export async function createContainer(
     logger,
   );
   messages.notify = (message, senderId) => push.onMessage(message, senderId);
+  // Calls: phones that are not looking at the app get a push, so a closed app still rings.
+  calls.onRinging = (call) => {
+    void presence
+      .isActive(call.calleeId)
+      .then((active) => (active ? undefined : push.callRinging(call)))
+      .catch((error: unknown) => logger.warn({ err: error }, 'call push skipped'));
+  };
+  calls.onRingEnded = (callId, reason) => void push.callEnded(callId, reason);
+  groupCalls.onStarted = (call) => void push.groupCallStarted(call);
+  groupCalls.onFinished = (conversationId, startedBy) =>
+    void push.groupCallEnded(conversationId, startedBy);
 
   const health = new HealthService(
     [
