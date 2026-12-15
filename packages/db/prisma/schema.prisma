@@ -262,7 +262,7 @@ model MediaAsset {
   deletedAt    DateTime?   @map("deleted_at") @db.Timestamptz(3)
   /// Chat uploads are scoped to the conversation they were uploaded for.
   conversationId String?    @map("conversation_id") @db.Uuid
-  fileName     String?     @map("file_name") @db.VarChar(255)
+  fileName     String?     @map("file_name")
   /// Small preview image (images only).
   thumbKey     String?     @map("thumb_key")
 
@@ -449,9 +449,9 @@ model LinkPreview {
   urlHash     String            @unique @map("url_hash")
   url         String
   status      LinkPreviewStatus
-  title       String?           @db.VarChar(300)
-  description String?           @db.VarChar(600)
-  siteName    String?           @map("site_name") @db.VarChar(120)
+  title       String?
+  description String?
+  siteName    String?           @map("site_name")
   /// Re-hosted copy of the preview image in our storage.
   imageKey    String?           @map("image_key")
   imageWidth  Int?              @map("image_width")
@@ -533,7 +533,7 @@ model Story {
   /// The author's own song; otherwise `trackId` names a built-in one.
   audioId    String?   @map("audio_id") @db.Uuid
   trackId    String?   @map("track_id") @db.VarChar(40)
-  caption    String    @default("") @db.VarChar(500)
+  caption    String    @default("")
   background String    @default("") @db.VarChar(20)
   filter     String    @default("none") @db.VarChar(20)
   /// How the author zoomed and moved a video inside the 9:16 frame: { zoom, x, y }. Applied
@@ -615,7 +615,7 @@ model UserReport {
   reportedId     String       @map("reported_id") @db.Uuid
   conversationId String?      @map("conversation_id") @db.Uuid
   reason         ReportReason
-  details        String       @default("") @db.VarChar(1000)
+  details        String       @default("")
   /// Copy of the reported person's latest messages, so deleting them later changes nothing.
   evidence       Json         @default("[]")
   status         ReportStatus @default(OPEN)

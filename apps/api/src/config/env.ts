@@ -114,6 +114,10 @@ const envSchema = z.object({
   GOOGLE_CLIENT_SECRET: optional(z.string().min(1)),
   GOOGLE_REDIRECT_URI: optional(z.url()),
 
+  // ── Message encryption at rest (docs/END-TO-END-ENCRYTED-MESSAGES.md) ──
+  /** `id:<base64 of 32 random bytes>`, comma separated; the first key encrypts. Unset = off. */
+  MESSAGE_ENCRYPTION_KEYS: optional(z.string().min(1)),
+
   // ── Email (SMTP) ──────────────────────────────────────────────────────────
   SMTP_HOST: optional(z.string().min(1)),
   SMTP_PORT: z.coerce.number().int().default(587),

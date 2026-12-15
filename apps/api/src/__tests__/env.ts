@@ -18,6 +18,8 @@ export function makeTestEnv(overrides: Record<string, string> = {}): Env {
     JWT_PRIVATE_KEY: TEST_PRIVATE_KEY,
     JWT_PUBLIC_KEY: TEST_PUBLIC_KEY,
     PROXY_SHARED_SECRET: TEST_PROXY_SECRET,
+    // Tests run with encryption on, so every feature is exercised against encrypted rows.
+    MESSAGE_ENCRYPTION_KEYS: `t1:${Buffer.alloc(32, 7).toString('base64')}`,
     ...overrides,
   });
 }

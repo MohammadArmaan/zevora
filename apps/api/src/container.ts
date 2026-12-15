@@ -151,7 +151,11 @@ export async function createContainer(
   const prisma = createPrismaClient({
     connectionString: env.DATABASE_URL,
     maxConnections: env.DB_POOL_MAX,
+    encryptionKeys: env.MESSAGE_ENCRYPTION_KEYS,
   });
+  if (!env.MESSAGE_ENCRYPTION_KEYS && env.NODE_ENV === 'production') {
+    logger.warn('MESSAGE_ENCRYPTION_KEYS is not set: private text is stored unencrypted');
+  }
   const redis = createRedis(env.REDIS_URL, 'cache', logger);
   const closers: Array<() => Promise<unknown>> = [];
 

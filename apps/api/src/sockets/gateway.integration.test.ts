@@ -151,7 +151,10 @@ describe.skipIf(!integrationEnabled)('realtime gateway', () => {
       const socket = await connect(ada);
       const ack = await send(socket, convo.id, 'durable');
       expect(ack.ok).toBe(true);
-      expect(await ctx.container.prisma.message.count({ where: { body: 'durable' } })).toBe(1);
+      // Text is stored encrypted, so it is found by conversation, not by its words.
+      expect(
+        await ctx.container.prisma.message.count({ where: { conversationId: convo.id } }),
+      ).toBe(1);
     });
 
     it('treats a retry as a duplicate: same message back, nothing re-broadcast', async () => {
