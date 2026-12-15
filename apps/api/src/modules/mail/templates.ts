@@ -29,6 +29,8 @@ const small = (html: string) =>
 
 interface Layout {
   title: string;
+  /** The small label in the header corner. */
+  tag?: string;
   /** The line inboxes show next to the subject. */
   preview: string;
   body: string;
@@ -39,7 +41,7 @@ interface Layout {
  * Table layout with inline styles, which is what mail clients render reliably. The `<style>`
  * block only adds dark mode and web fonts for the clients that support them.
  */
-function layout({ title, preview, body, footer }: Layout): string {
+function layout({ title, tag = 'Zevora', preview, body, footer }: Layout): string {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -62,22 +64,23 @@ function layout({ title, preview, body, footer }: Layout): string {
 <div style="display:none;max-height:0;overflow:hidden;opacity:0">${escapeHtml(preview)}</div>
 <table role="presentation" class="page" width="100%" cellpadding="0" cellspacing="0" style="background:${C.page}"><tr><td align="center" style="padding:32px 12px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px">
-<tr><td style="padding:0 8px 18px">
-<table role="presentation" cellpadding="0" cellspacing="0"><tr>
-<td style="padding-right:10px"><img src="cid:${EMAIL_LOGO_CID}" width="36" height="36" alt="" style="display:block;border:0"></td>
-<td class="ink" style="font-family:${DISPLAY};font-size:22px;font-weight:800;letter-spacing:-0.4px;color:${C.ink}">Zevora</td>
-</tr></table>
-</td></tr>
-<tr><td class="card" style="background:${C.card};border:1px solid ${C.line};border-radius:24px;overflow:hidden">
+<tr><td class="card" style="background:${C.card};border:1px solid ${C.line};border-radius:28px;overflow:hidden;box-shadow:0 18px 48px rgba(26,78,218,0.14)">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
-<tr><td style="${GRADIENT};border-radius:23px 23px 0 0;padding:34px 32px 30px">
-<h1 style="margin:0;font-family:${DISPLAY};font-size:26px;line-height:1.25;font-weight:800;letter-spacing:-0.4px;color:#ffffff">${escapeHtml(title)}</h1>
+<tr><td style="${GRADIENT};border-radius:27px 27px 0 0;padding:28px 32px 34px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+<td width="48" valign="middle"><img src="cid:${EMAIL_LOGO_CID}" width="44" height="44" alt="Zevora" style="display:block;border:0;border-radius:14px;box-shadow:0 4px 14px rgba(8,20,70,0.35)"></td>
+<td valign="middle" style="padding-left:12px;font-family:${DISPLAY};font-size:24px;font-weight:800;letter-spacing:-0.5px;color:#ffffff">Zevora</td>
+<td align="right" valign="middle"><span style="display:inline-block;padding:5px 12px;border-radius:999px;background:rgba(255,255,255,0.18);font-size:11px;font-weight:600;letter-spacing:0.6px;text-transform:uppercase;color:#ffffff">${escapeHtml(tag)}</span></td>
+</tr></table>
+<h1 style="margin:26px 0 0;font-family:${DISPLAY};font-size:28px;line-height:1.2;font-weight:800;letter-spacing:-0.6px;color:#ffffff">${escapeHtml(title)}</h1>
 </td></tr>
-<tr><td style="padding:28px 32px 32px">${body}</td></tr>
+<tr><td style="height:5px;line-height:5px;font-size:0;background-color:#7c5cff;background-image:linear-gradient(90deg,#2692e1,#7c5cff,#e052b8)">&nbsp;</td></tr>
+<tr><td style="padding:30px 32px 34px">${body}</td></tr>
 </table>
 </td></tr>
-<tr><td align="center" class="muted" style="padding:20px 16px 0;font-size:12px;line-height:1.6;color:${C.muted}">
-${footer ?? "If you didn't request this, you can ignore this email."}<br>Zevora · chats, calls and stories in one place
+<tr><td align="center" class="muted" style="padding:22px 16px 0;font-size:12px;line-height:1.7;color:${C.muted}">
+${footer ?? "If you didn't request this, you can ignore this email."}
+<div style="margin-top:14px;padding-top:14px;border-top:1px solid ${C.line}"><strong style="font-family:${DISPLAY};color:${C.ink}" class="ink">Zevora</strong> · chats, calls and stories in one place</div>
 </td></tr>
 </table>
 </td></tr></table>
@@ -86,8 +89,8 @@ ${footer ?? "If you didn't request this, you can ignore this email."}<br>Zevora 
 }
 
 const button = (href: string, label: string) =>
-  `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:8px 0 4px"><tr><td align="center" style="${GRADIENT};border-radius:999px">
-<a href="${escapeHtml(href)}" style="display:inline-block;padding:14px 30px;font-size:15px;font-weight:600;color:#ffffff;text-decoration:none">${escapeHtml(label)}</a>
+  `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:8px 0 4px"><tr><td align="center" style="${GRADIENT};border-radius:999px;box-shadow:0 8px 20px rgba(26,78,218,0.30)">
+<a href="${escapeHtml(href)}" style="display:inline-block;padding:15px 34px;font-size:15px;font-weight:700;letter-spacing:0.2px;color:#ffffff;text-decoration:none">${escapeHtml(label)}</a>
 </td></tr></table>`;
 
 /** For people whose mail client blocks the button. */
@@ -99,7 +102,7 @@ const codeBox = (code: string) =>
 
 /** A tinted row with a round badge, used for lists. */
 const row = (badge: string, title: string, detail: string) =>
-  `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 10px"><tr><td class="tint" style="background:${C.tint};border-radius:16px;padding:12px 14px">
+  `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 10px"><tr><td class="tint" style="background:${C.tint};border:1px solid #d9e4ff;border-radius:18px;padding:14px 16px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
 <td width="40" valign="middle"><div style="${GRADIENT};width:40px;height:40px;border-radius:999px;text-align:center;line-height:40px;font-size:16px;font-weight:700;color:#ffffff">${badge}</div></td>
 <td valign="middle" style="padding-left:12px">
@@ -120,6 +123,7 @@ export function verifyEmailMessage(
     text: `Hi ${name},\n\nYour Zevora verification code is ${code}. It expires in 10 minutes.\n\nOr confirm with this link (valid for 24 hours):\n${link}\n\nNever share this code with anyone.`,
     html: layout({
       title: 'Confirm your email',
+      tag: 'Verify',
       preview: `Your code is ${code}. It expires in 10 minutes.`,
       body:
         paragraph(
@@ -141,6 +145,7 @@ export function welcomeMessage(to: string, name: string, appLink: string): MailM
     text: `Hi ${name},\n\nYour email is verified and your account is ready.\n\nA few things worth trying:\n- Start a chat with someone's exact username\n- Make it yours under Settings → Appearance\n- Call a friend, or start a group call\n\nOpen Zevora: ${appLink}`,
     html: layout({
       title: `Welcome, ${name}`,
+      tag: 'Welcome',
       preview: 'Your account is ready. Here are three things to try.',
       footer: 'You are receiving this because you created a Zevora account.',
       body:
@@ -166,6 +171,7 @@ export function feedbackRequestMessage(
     text: `Hi ${name},\n\nYou have been on Zevora for a few days. What is working, and what is not? Just reply to this email with a sentence or two; a person reads every reply.\n\nOpen Zevora: ${appLink}\nPrefer fewer emails? ${settingsLink}`,
     html: layout({
       title: 'How is Zevora working for you?',
+      tag: 'Feedback',
       preview: 'A sentence or two is plenty. Just reply to this email.',
       footer: `This is a one-time email. <a href="${escapeHtml(settingsLink)}" class="link" style="color:${C.brand}">Manage email notifications</a>.`,
       body:
@@ -206,6 +212,7 @@ export function messageDigestMessage(
     text: `Hi ${name},\n\nWhile you were away:\n${text}\n\nOpen Zevora: ${appLink}\n\nTurn these emails off: ${settingsLink}`,
     html: layout({
       title: 'While you were away',
+      tag: 'Unread',
       preview: subject,
       footer: `We send at most one of these every few minutes. <a href="${escapeHtml(settingsLink)}" class="link" style="color:${C.brand}">Turn them off</a>.`,
       body:
@@ -233,6 +240,7 @@ export function passwordResetMessage(to: string, link: string): MailMessage {
     text: `Someone (hopefully you) asked to reset your Zevora password:\n${link}\n\nThis link expires in 1 hour. Resetting signs you out everywhere.`,
     html: layout({
       title: 'Reset your password',
+      tag: 'Security',
       preview: 'Choose a new password. The link expires in 1 hour.',
       body:
         paragraph(
@@ -256,6 +264,7 @@ export function accountExistsMessage(
     text: `Someone tried to create a Zevora account with this email, but you already have one.\nSign in: ${loginLink}\nForgot your password? ${resetLink}`,
     html: layout({
       title: 'You already have an account',
+      tag: 'Account',
       preview: 'Sign in, or reset your password if you forgot it.',
       body:
         paragraph(
@@ -276,6 +285,7 @@ export function passwordChangedMessage(to: string): MailMessage {
     text: "Your Zevora password was just changed. If this wasn't you, reset your password immediately.",
     html: layout({
       title: 'Your password was changed',
+      tag: 'Security',
       preview: 'If this was not you, reset your password now.',
       footer: 'This is a security notice about your account.',
       body: paragraph(

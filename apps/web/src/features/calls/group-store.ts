@@ -11,6 +11,8 @@ interface GroupCallState {
   room: Room | null;
   /** Bumped whenever the room's people or tracks change, so views re-read the room. */
   tick: number;
+  /** Which way your camera faces, so only the selfie view is mirrored. */
+  facing: 'user' | 'environment';
   startedAt: number | null;
   /** Calls running right now in the groups we belong to. */
   active: Record<string, GroupCallDto>;
@@ -26,6 +28,7 @@ export const useGroupCallStore = create<GroupCallState>((set) => ({
   kind: 'VOICE',
   room: null,
   tick: 0,
+  facing: 'user',
   startedAt: null,
   active: {},
   incoming: null,

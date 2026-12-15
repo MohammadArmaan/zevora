@@ -1,6 +1,16 @@
 'use client';
 
-import { Mic, MicOff, MonitorUp, MonitorX, Phone, PhoneOff, Video, VideoOff } from 'lucide-react';
+import {
+  Mic,
+  MicOff,
+  MonitorUp,
+  MonitorX,
+  Phone,
+  PhoneOff,
+  SwitchCamera,
+  Video,
+  VideoOff,
+} from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -13,7 +23,9 @@ import {
   toggleCamera,
   toggleMic,
   toggleScreenShare,
+  flipCamera,
 } from './manager';
+import { useCanFlipCamera } from './use-can-flip';
 import { CallNotes } from './call-notes';
 import { useCallStore } from './store';
 
@@ -121,6 +133,7 @@ function CallWindow() {
   const localRef = useStream(s.localStream);
   // Tap the small picture to swap the two, like Instagram: your own camera fills the screen.
   const [swapped, setSwapped] = useState(false);
+  const canFlip = useCanFlipCamera(s.camOn);
   const canShare = typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getDisplayMedia;
   if (!s.peer) return null;
 
@@ -214,8 +227,17 @@ function CallWindow() {
             className={cn(
               'bg-black',
               swapped ? 'absolute inset-0 size-full object-cover' : cn(PIP_CLASS, 'cursor-pointer'),
-              !s.screenOn && '-scale-x-100',
+              !s.screenOn && s.facing === 'user' && '-scale-x-100',
             )}
+          />
+        ) : null}
+        {/* A real button on top of the small picture: taps on bare <video> are unreliable on iOS. */}
+        {s.localStream || swapped ? (
+          <button
+            type="button"
+            aria-label={swapped ? 'Show their picture full screen' : 'Show your camera full screen'}
+            onClick={() => setSwapped((v) => !v)}
+            className="absolute right-4 bottom-4 z-30 aspect-[9/16] w-24 cursor-pointer rounded-xl sm:aspect-video sm:w-48"
           />
         ) : null}
       </div>
@@ -235,6 +257,11 @@ function CallWindow() {
         >
           {s.camOn ? <Video /> : <VideoOff />}
         </RoundButton>
+        {s.camOn && canFlip ? (
+          <RoundButton label="Flip camera" active onClick={() => void flipCamera()}>
+            <SwitchCamera />
+          </RoundButton>
+        ) : null}
         {canShare ? (
           <RoundButton
             label={s.screenOn ? 'Stop sharing screen' : 'Share screen'}

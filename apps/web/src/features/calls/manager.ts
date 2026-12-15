@@ -186,11 +186,13 @@ function finish(notice: string | null) {
   }
 }
 
+const CAMERA = { width: { ideal: 1280 }, height: { ideal: 720 } };
+
 async function getMedia(kind: CallKind) {
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true },
-      video: kind === 'VIDEO' ? { width: { ideal: 1280 }, height: { ideal: 720 } } : false,
+      video: kind === 'VIDEO' ? { ...CAMERA, facingMode: store().facing } : false,
     });
     return {
       mic: stream.getAudioTracks()[0] ?? null,
@@ -302,13 +304,45 @@ export async function toggleCamera() {
     store().patch({ camOn: false });
   } else {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: store().facing },
+      });
       s.cam = stream.getVideoTracks()[0] ?? null;
       if (s.cam && !s.screen) await s.videoSender.replaceTrack(s.cam);
       store().patch({ camOn: !!s.cam });
     } catch (error) {
       return fail(describeMediaError(error));
     }
+  }
+  syncLocalStream(s);
+  sendMediaState();
+}
+
+/** Switches between the front and back camera (phones), keeping the call going. */
+export async function flipCamera() {
+  const s = session;
+  if (!s?.videoSender || !s.cam) return;
+  const next = store().facing === 'user' ? 'environment' : 'user';
+  try {
+    // The old camera must be released first: phones cannot open both at once.
+    s.cam.stop();
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { ...CAMERA, facingMode: { ideal: next } },
+    });
+    s.cam = stream.getVideoTracks()[0] ?? null;
+    if (s.cam && !s.screen) await s.videoSender.replaceTrack(s.cam);
+    store().patch({ facing: next, camOn: !!s.cam });
+  } catch (error) {
+    // Fall back to whatever camera still opens rather than leaving the call blank.
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: CAMERA });
+      s.cam = stream.getVideoTracks()[0] ?? null;
+      if (s.cam && !s.screen) await s.videoSender.replaceTrack(s.cam);
+      store().patch({ camOn: !!s.cam });
+    } catch {
+      store().patch({ camOn: false });
+    }
+    fail(describeMediaError(error));
   }
   syncLocalStream(s);
   sendMediaState();

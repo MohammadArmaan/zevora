@@ -321,7 +321,16 @@ export function MessageBubble({
           </span>
         </div>
         {!deleted ? (
-          <MessageActions message={message} mine={mine} meId={meId} handlers={handlers} />
+          <MessageActions
+            message={message}
+            mine={mine}
+            meId={meId}
+            assistantRemovable={
+              conversation.type === 'DIRECT' ||
+              conversation.members.find((m) => m.user.id === meId)?.role !== 'MEMBER'
+            }
+            handlers={handlers}
+          />
         ) : null}
       </div>
 

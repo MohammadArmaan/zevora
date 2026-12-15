@@ -54,7 +54,7 @@ describe.skipIf(!integrationEnabled)('Zevora AI', () => {
     return { ada, bob, chat: await direct(ctx, ada, bob) };
   };
 
-  it('replies in the chat when mentioned, and the asker may delete the reply', async () => {
+  it('replies in the chat when mentioned, and either side may delete the reply', async () => {
     const { ada, bob, chat } = await setup();
     await sendVia(ctx, ada, chat.id, 'no mention here').expect(201);
     await settle();
@@ -67,8 +67,8 @@ describe.skipIf(!integrationEnabled)('Zevora AI', () => {
 
     const remove = (user: ChatUser) =>
       request(ctx.app).delete(`/api/v1/messages/${reply.id}?scope=everyone`).set(user.auth);
-    expect((await remove(bob)).status).toBe(404);
-    expect((await remove(ada)).status).toBeLessThan(300);
+    // Either side of a 1:1 chat may take the answer down, whoever asked.
+    expect((await remove(bob)).status).toBeLessThan(300);
   });
 
   it('looks at a picture when asked, and in a private chat with Zevora AI', async () => {

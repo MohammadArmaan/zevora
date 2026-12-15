@@ -56,24 +56,29 @@ export function MessageActions({
   message,
   mine,
   meId,
+  assistantRemovable,
   handlers,
 }: {
   message: MessageDto;
   mine: boolean;
   meId: string;
+  /** Either side of a 1:1 chat, or a group admin, may remove an AI answer for everyone. */
+  assistantRemovable: boolean;
   handlers: MessageActionHandlers;
 }) {
   const queryClient = useQueryClient();
   const [reactOpen, setReactOpen] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const assistantReply = message.metadata.ai === true && message.senderId === null;
   // Taken when the menu opens (not during render) so the edit/delete windows are judged fresh.
   const [openedAt, setOpenedAt] = useState(0);
   const age = openedAt - Date.parse(message.createdAt);
   const canEdit = mine && message.type === 'TEXT' && age < MESSAGE_EDIT_WINDOW_MS;
   // Whoever called the assistant can also take its answer down.
-  const canDeleteForEveryone =
-    (mine || message.metadata.requestedBy === meId) && age < MESSAGE_DELETE_EVERYONE_WINDOW_MS;
+  const canDeleteForEveryone = assistantReply
+    ? assistantRemovable || message.metadata.requestedBy === meId
+    : mine && age < MESSAGE_DELETE_EVERYONE_WINDOW_MS;
   const myReaction = message.reactions.find((r) => r.userIds.includes(meId))?.emoji;
 
   const react = (emoji: string) => {

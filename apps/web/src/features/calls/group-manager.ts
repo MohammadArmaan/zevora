@@ -36,6 +36,7 @@ function cleanup() {
     room: null,
     startedAt: null,
     tick: 0,
+    facing: 'user',
   });
 }
 
@@ -152,6 +153,20 @@ export async function toggleGroupCamera() {
   if (!lp) return;
   try {
     await lp.setCameraEnabled(!lp.isCameraEnabled);
+  } catch (error) {
+    toast.error(describe(error));
+  }
+  bump();
+}
+
+/** Front/back camera on a phone, without leaving the call. */
+export async function flipGroupCamera() {
+  const track = room?.localParticipant.getTrackPublication(Track.Source.Camera)?.videoTrack;
+  if (!track) return;
+  const next = store().facing === 'user' ? 'environment' : 'user';
+  try {
+    await track.restartTrack({ facingMode: next });
+    store().patch({ facing: next });
   } catch (error) {
     toast.error(describe(error));
   }

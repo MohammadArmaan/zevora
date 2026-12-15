@@ -22,6 +22,8 @@ interface CallState {
   peer: CallPeer | null;
   micOn: boolean;
   camOn: boolean;
+  /** Which way the camera faces: selfie ('user') or the back one ('environment'). */
+  facing: 'user' | 'environment';
   screenOn: boolean;
   remote: RemoteMedia;
   startedAt: number | null;
@@ -40,6 +42,7 @@ const BLANK = {
   peer: null,
   micOn: true,
   camOn: false,
+  facing: 'user' as const,
   screenOn: false,
   remote: { audio: true, video: false, screen: false },
   startedAt: null,

@@ -1,7 +1,17 @@
 'use client';
 
 import { Track, type Participant } from 'livekit-client';
-import { Mic, MicOff, MonitorUp, MonitorX, PhoneOff, Users, Video, VideoOff } from 'lucide-react';
+import {
+  Mic,
+  MicOff,
+  MonitorUp,
+  MonitorX,
+  PhoneOff,
+  SwitchCamera,
+  Users,
+  Video,
+  VideoOff,
+} from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -11,10 +21,12 @@ import {
   groupCallMic,
   joinGroupCall,
   leaveGroupCall,
+  flipGroupCamera,
   toggleGroupCamera,
   toggleGroupMic,
   toggleGroupScreen,
 } from './group-manager';
+import { useCanFlipCamera } from './use-can-flip';
 import { CallNotes } from './call-notes';
 import { useGroupCallStore } from './group-store';
 
@@ -41,6 +53,7 @@ function TrackView({
   className?: string;
 }) {
   const ref = useRef<HTMLVideoElement>(null);
+  const facing = useGroupCallStore((s) => s.facing);
   const track = participant.getTrackPublication(source)?.track;
   useEffect(() => {
     const el = ref.current;
@@ -61,7 +74,10 @@ function TrackView({
       className={cn(
         'absolute inset-0 size-full bg-black',
         contain ? 'object-contain' : 'object-cover',
-        participant.isLocal && source === Track.Source.Camera && '-scale-x-100',
+        participant.isLocal &&
+          source === Track.Source.Camera &&
+          facing === 'user' &&
+          '-scale-x-100',
         className,
       )}
     />
@@ -188,6 +204,7 @@ function GroupWindow() {
   useGroupCallStore((s) => s.tick); // re-render when the room changes
   // Tap a picture to enlarge it (your own, usually); tap it again to go back to the grid.
   const [focusId, setFocusId] = useState<string | null>(null);
+  const canFlip = useCanFlipCamera(!!room?.localParticipant.isCameraEnabled);
   if (!room) return null;
   const lp = room.localParticipant;
   const people: Participant[] = [lp, ...room.remoteParticipants.values()];
@@ -302,6 +319,11 @@ function GroupWindow() {
         >
           {lp.isCameraEnabled ? <Video /> : <VideoOff />}
         </Control>
+        {lp.isCameraEnabled && canFlip ? (
+          <Control label="Flip camera" active onClick={() => void flipGroupCamera()}>
+            <SwitchCamera />
+          </Control>
+        ) : null}
         {canShare ? (
           <Control
             label={lp.isScreenShareEnabled ? 'Stop sharing screen' : 'Share screen'}

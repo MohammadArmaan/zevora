@@ -15,22 +15,31 @@ export interface Mailer {
   send(message: MailMessage): Promise<void>;
 }
 
-/** SMTP mailer (Gmail: smtp.gmail.com:587 with an App Password, or any provider). */
+interface SmtpOptions {
+  host: string;
+  port: number;
+  secure: boolean;
+  requireTLS: boolean;
+  user?: string | undefined;
+  pass?: string | undefined;
+}
+
+/** One SMTP account (Gmail App Password, GoDaddy work mail, Mailpit, any provider). */
 export class SmtpMailer implements Mailer {
   readonly configured = true;
   private readonly transport: Transporter;
 
   constructor(
-    env: Env,
+    options: SmtpOptions,
     private readonly from: string,
   ) {
     this.transport = nodemailer.createTransport({
-      host: env.SMTP_HOST,
-      port: env.SMTP_PORT,
-      secure: env.SMTP_SECURE,
-      // On port 587 refuse to send unless the server upgrades to TLS.
-      requireTLS: !env.SMTP_SECURE && env.SMTP_REQUIRE_TLS,
-      auth: env.SMTP_USER ? { user: env.SMTP_USER, pass: env.SMTP_PASSWORD } : undefined,
+      host: options.host,
+      port: options.port,
+      secure: options.secure,
+      // On a STARTTLS port refuse to send unless the server upgrades to TLS.
+      requireTLS: !options.secure && options.requireTLS,
+      auth: options.user ? { user: options.user, pass: options.pass } : undefined,
       connectionTimeout: 10_000,
       greetingTimeout: 10_000,
       socketTimeout: 20_000,
@@ -65,9 +74,19 @@ export class DisabledMailer implements Mailer {
 
 export function createMailer(env: Env, logger: Logger): Mailer {
   if (!env.SMTP_HOST) return new DisabledMailer(logger);
-  // Providers like Gmail only deliver mail sent *from* the authenticated account, so when
-  // MAIL_FROM is still the placeholder, send as the SMTP user instead.
+  // Providers only deliver mail sent *from* the authenticated mailbox, so when MAIL_FROM is
+  // still the placeholder, send as the SMTP user instead.
   const placeholder = env.MAIL_FROM.includes('@zevora.local');
   const from = placeholder && env.SMTP_USER ? `Zevora <${env.SMTP_USER}>` : env.MAIL_FROM;
-  return new SmtpMailer(env, from);
+  return new SmtpMailer(
+    {
+      host: env.SMTP_HOST,
+      port: env.SMTP_PORT,
+      secure: env.SMTP_SECURE,
+      requireTLS: env.SMTP_REQUIRE_TLS,
+      user: env.SMTP_USER,
+      pass: env.SMTP_PASSWORD,
+    },
+    from,
+  );
 }

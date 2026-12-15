@@ -608,12 +608,26 @@ export class MessagesService {
       return;
     }
 
-    const askedForIt = (row.metadata as { requestedBy?: string }).requestedBy === userId;
-    if (row.senderId !== userId && !askedForIt) {
+    const metadata = row.metadata as { requestedBy?: string; ai?: boolean };
+    const assistant = metadata.ai === true && row.senderId === null;
+    if (assistant) {
+      // An AI answer belongs to the chat: whoever asked, either side of a 1:1 chat, or a group
+      // admin may take it down, at any time.
+      const member = await this.conversations.requireMember(userId, row.conversationId);
+      const conversation = await this.prisma.conversation.findUniqueOrThrow({
+        where: { id: row.conversationId },
+        select: { type: true },
+      });
+      const allowed =
+        metadata.requestedBy === userId ||
+        conversation.type === 'DIRECT' ||
+        member.role !== 'MEMBER';
+      if (!allowed) throw new AppError('NOT_FOUND', 'Message not found');
+    } else if (row.senderId !== userId) {
       throw new AppError('NOT_FOUND', 'Message not found');
     }
     if (row.deletedForEveryone) return;
-    if (Date.now() - row.createdAt.getTime() > MESSAGE_DELETE_EVERYONE_WINDOW_MS) {
+    if (!assistant && Date.now() - row.createdAt.getTime() > MESSAGE_DELETE_EVERYONE_WINDOW_MS) {
       throw new AppError('VALIDATION_FAILED', 'Too old to delete for everyone');
     }
     // The content is wiped for real, not just hidden: a tombstone keeps only the sequence slot.
