@@ -25,6 +25,7 @@ const TEXT_FIELDS: Record<string, readonly string[]> = {
   UserReport: ['details'],
   MediaAsset: ['fileName'],
   Conversation: ['title', 'description'],
+  Workspace: ['title', 'state'],
 };
 /** Message.metadata keys that carry content; the rest (ai, requestedBy, callKind…) is not. */
 const MESSAGE_METADATA_KEYS = ['poll', 'location', 'contact', 'calendarEvent'] as const;

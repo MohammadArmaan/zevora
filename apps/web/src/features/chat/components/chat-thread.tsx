@@ -45,6 +45,7 @@ import { flattenMessages } from '../cache';
 import { useConversation, useMessages } from '../api';
 import { disappearLabel, formatDayLabel, formatLastSeen, isSameDay, titleOf } from '../format';
 import { SummaryDialog } from './ai-tools';
+import { InviteCard } from '@/features/organizations/invite-card';
 import { StoreBar } from '@/features/shop/store-bar';
 import { ChatBotsDialog } from './chat-bots';
 import { DeleteChatDialog, DisappearDialog } from './chat-controls';
@@ -103,9 +104,12 @@ export function ChatThread({ conversationId }: { conversationId: string }) {
     if (groupId && connection === 'online') void refreshGroupCall(groupId);
   }, [groupId, connection]);
   const blocked = conversation.data?.contact?.blocked ?? false;
+  // Closed by the organisation lock, or a chat only Zevora writes in: read, nothing more.
+  const locked = conversation.data?.locked ?? false;
+  const readOnly = locked || (conversation.data?.notices ?? false);
   const seen = useChatStore((s) => (peer ? s.presence[peer.id] : undefined));
   // Nothing about someone you blocked: no presence, no typing.
-  const peerPresence = blocked ? undefined : seen;
+  const peerPresence = blocked || locked ? undefined : seen;
   const refreshPeople = useRefreshPeople();
 
   const scroller = useRef<HTMLDivElement>(null);
@@ -312,7 +316,7 @@ export function ChatThread({ conversationId }: { conversationId: string }) {
         {conversation.data ? (
           <>
             <div className="ml-auto flex shrink-0 items-center sm:gap-1">
-              {(bot ? [] : (['VOICE', 'VIDEO'] as const)).map((kind) => (
+              {(bot || readOnly ? [] : (['VOICE', 'VIDEO'] as const)).map((kind) => (
                 <Button
                   key={kind}
                   variant="ghost"
@@ -355,17 +359,17 @@ export function ChatThread({ conversationId }: { conversationId: string }) {
                 <DropdownMenuItem onSelect={() => setDialog('look')}>
                   <Palette /> Chat appearance
                 </DropdownMenuItem>
-                {conversation.data.aiEnabled ? (
+                {conversation.data.aiEnabled && !readOnly ? (
                   <DropdownMenuItem onSelect={() => setSummary({})}>
                     <Sparkles /> Summarise chat
                   </DropdownMenuItem>
                 ) : null}
-                {bot ? null : (
+                {bot || readOnly ? null : (
                   <DropdownMenuItem onSelect={() => setBotsOpen(true)}>
                     <Bot /> Bots in this chat
                   </DropdownMenuItem>
                 )}
-                {canToggleAi && !bot ? (
+                {canToggleAi && !bot && !readOnly ? (
                   <DropdownMenuItem
                     onSelect={() => {
                       aiApi
@@ -392,7 +396,7 @@ export function ChatThread({ conversationId }: { conversationId: string }) {
                 >
                   <EyeOff /> {conversation.data.hidden ? 'Unhide chat' : 'Hide chat'}
                 </DropdownMenuItem>
-                {bot ? null : (
+                {bot || readOnly ? null : (
                   <DropdownMenuItem onSelect={() => setDialog('disappear')}>
                     <Timer /> Disappearing messages
                     {conversation.data.disappearAfter > 0 ? (
@@ -451,7 +455,7 @@ export function ChatThread({ conversationId }: { conversationId: string }) {
         </div>
       ) : null}
 
-      {missed && conversation.data?.aiEnabled ? (
+      {missed && conversation.data?.aiEnabled && !readOnly ? (
         <div className="flex items-center gap-3 border-b bg-primary/10 px-4 py-2 text-sm">
           <span className="font-medium">You missed {missed.count} messages</span>
           <Button
@@ -517,7 +521,9 @@ export function ChatThread({ conversationId }: { conversationId: string }) {
                         </span>
                       </div>
                     ) : null}
-                    {message.type === 'SYSTEM' && conversation.data && me ? (
+                    {conversation.data?.notices && message.metadata.event === 'ORG_INVITE' ? (
+                      <InviteCard message={message} />
+                    ) : message.type === 'SYSTEM' && conversation.data && me ? (
                       <SystemChip message={message} conversation={conversation.data} meId={me.id} />
                     ) : conversation.data && me ? (
                       <MessageBubble
@@ -571,9 +577,15 @@ export function ChatThread({ conversationId }: { conversationId: string }) {
         ) : null}
       </div>
 
-      {conversation.data?.type === 'GROUP' &&
-      conversation.data.groupSettings.onlyAdminsSend &&
-      myRole === 'MEMBER' ? (
+      {readOnly ? (
+        <p className="glass mx-3 mb-3 rounded-3xl p-3 text-center text-sm text-muted-foreground md:mx-5 md:mb-5">
+          {locked
+            ? 'This chat is outside your organisation, so it is read-only.'
+            : 'Only Zevora writes here.'}
+        </p>
+      ) : conversation.data?.type === 'GROUP' &&
+        conversation.data.groupSettings.onlyAdminsSend &&
+        myRole === 'MEMBER' ? (
         <p className="glass mx-3 mb-3 rounded-3xl p-3 text-center text-sm text-muted-foreground md:mx-5 md:mb-5">
           Only admins can send messages in this group.
         </p>

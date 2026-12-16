@@ -36,8 +36,19 @@ function features({ limits }: PlanDto): { label: string; soon?: boolean }[] {
           { label: `${n(limits.promoMessagesPerMonth)} promotion messages a month`, soon: true },
         ]
       : []),
-    ...(limits.whiteboard ? [{ label: 'Whiteboard on calls, with AI', soon: true }] : []),
-    ...(limits.codeRunsPerMonth ? [{ label: 'Live coding interviews', soon: true }] : []),
+    ...(limits.whiteboard
+      ? [
+          { label: 'Your organisation, with a group for everyone and more of your own' },
+          { label: 'Live team whiteboards' },
+        ]
+      : []),
+    ...(limits.codeRunsPerMonth
+      ? [
+          {
+            label: `Shared code editor, ${limits.codeRunsPerMonth.toLocaleString()} server runs a month`,
+          },
+        ]
+      : []),
   ];
 }
 
@@ -218,7 +229,7 @@ function CurrentPlan({
 }) {
   const plan = data.plans.find((p) => p.key === data.currentPlan)!;
   const { subscription } = data;
-  const allowed = plan.limits.aiRequestsPerDay;
+  const allowed = data.usage.aiRequestsPerDay;
   const used = Math.min(data.usage.aiRequestsToday, allowed);
   const until = subscription?.accessUntil && date(subscription.accessUntil);
 
@@ -261,7 +272,10 @@ function CurrentPlan({
         >
           <div className="h-full bg-primary" style={{ width: `${(used / allowed) * 100}%` }} />
         </div>
-        <p className="text-xs text-muted-foreground">Resets at midnight UTC.</p>
+        <p className="text-xs text-muted-foreground">
+          Resets at midnight UTC.
+          {data.usage.organization && ` Your allowance comes from ${data.usage.organization}.`}
+        </p>
       </div>
     </section>
   );

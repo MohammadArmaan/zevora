@@ -36,7 +36,7 @@ export function ForwardDialog({
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const all = conversations ?? [];
+    const all = (conversations ?? []).filter((c) => !c.locked && !c.notices);
     return q ? all.filter((c) => titleOf(c).toLowerCase().includes(q)) : all;
   }, [conversations, query]);
 

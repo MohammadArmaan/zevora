@@ -17,6 +17,7 @@ import type { ObjectStorage } from '../../infra/storage.js';
 import { AppError } from '../../lib/app-error.js';
 import type { RealtimeHub } from '../realtime/hub.js';
 import { aliasesOf } from '../safety/blocks.js';
+import { allTogether, canReach, shutOutOf } from '../organizations/walls.js';
 import { messageInclude, toMessageDto, toUserSummary, userSummaryInclude } from './mappers.js';
 
 /** Shape of `conversations.settings`. */
@@ -25,6 +26,8 @@ export interface ChatSettings {
   botChat?: string;
   /** This is a private chat with Zevora AI. */
   aiChat?: boolean;
+  /** Only Zevora writes here: organisation invitations. */
+  notices?: boolean;
   aiEnabled?: boolean;
   onlyAdminsSend?: boolean;
   onlyAdminsEditInfo?: boolean;
@@ -95,6 +98,29 @@ export class ConversationsService {
     const lastDtos = await Promise.all(lastMessages.map((m) => toMessageDto(m, this.storage)));
     const lastByConversation = new Map(lastDtos.map((m) => [m.conversationId, m]));
 
+    // Chats the organisation lock has closed for this person show nothing newer than that.
+    const shutChats = await shutOutOf(
+      this.prisma,
+      rows.map((c) => c.id),
+    );
+    for (const [id, chat] of shutChats) {
+      const shut = chat.get(userId);
+      const last = lastByConversation.get(id);
+      if (!shut || !last || new Date(last.createdAt) < shut.since) continue;
+      const earlier = await this.prisma.message.findFirst({
+        where: {
+          conversationId: id,
+          createdAt: { lt: shut.since },
+          hiddenFor: { none: { userId } },
+          OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
+        },
+        orderBy: { seq: 'desc' },
+        include: messageInclude,
+      });
+      if (earlier) lastByConversation.set(id, await toMessageDto(earlier, this.storage));
+      else lastByConversation.delete(id);
+    }
+
     // Chat wallpapers that are pictures: resolve every asset in one query.
     const imageIds = rows.flatMap((c) => {
       const mine = c.members.find((m) => m.userId === userId);
@@ -160,6 +186,7 @@ export class ConversationsService {
         const last = lastByConversation.get(conversation.id);
         const settings = conversation.settings as ChatSettings;
         const botId = settings.botChat;
+        const locked = !!shutChats.get(conversation.id)?.has(userId);
         const bot = botId ? conversation.bots.find((b) => b.botId === botId)?.bot : undefined;
         const assistant = settings.aiChat
           ? {
@@ -178,7 +205,15 @@ export class ConversationsService {
               emoji: bot?.emoji ?? '🤖',
               about: bot ? bot.about : 'This bot was deleted',
             }
-          : assistant;
+          : settings.notices
+            ? {
+                id: ASSISTANT_ID,
+                name: conversation.title ?? 'Zevora',
+                handle: 'zevora',
+                emoji: '🏢',
+                about: 'Invitations from organisations. Only Zevora writes here.',
+              }
+            : assistant;
         const manages = conversation.type === 'DIRECT' || mine.role !== 'MEMBER';
         return {
           id: conversation.id,
@@ -192,7 +227,9 @@ export class ConversationsService {
           members,
           lastSeq: Number(conversation.lastSeq),
           lastMessage: last ?? null,
-          unreadCount: mine.unreadCount,
+          unreadCount: locked ? 0 : mine.unreadCount,
+          locked,
+          notices: !!settings.notices,
           mutedUntil: mine.mutedUntil?.toISOString() ?? null,
           pinnedAt: mine.pinnedAt?.toISOString() ?? null,
           hidden: mine.archivedAt !== null,
@@ -374,6 +411,12 @@ export class ConversationsService {
     return member;
   }
 
+  /** Which of these chats the organisation lock has closed for this person. */
+  async lockedAmong(userId: string, conversationIds: string[]): Promise<Set<string>> {
+    const shut = await shutOutOf(this.prisma, conversationIds);
+    return new Set(conversationIds.filter((id) => shut.get(id)?.has(userId)));
+  }
+
   /** Conversation ids to subscribe a freshly connected socket to. */
   async roomIdsFor(userId: string): Promise<string[]> {
     const rows = await this.prisma.conversationMember.findMany({
@@ -381,7 +424,9 @@ export class ConversationsService {
       select: { conversationId: true },
       take: 1000,
     });
-    return rows.map((r) => r.conversationId);
+    const ids = rows.map((r) => r.conversationId);
+    const locked = await this.lockedAmong(userId, ids);
+    return ids.filter((id) => !locked.has(id));
   }
 
   // ── Writes ─────────────────────────────────────────────────────────────────
@@ -395,7 +440,9 @@ export class ConversationsService {
       where: { id: otherUserId, status: 'ACTIVE', username: { not: null } },
       select: { id: true },
     });
-    if (!other) throw new AppError('NOT_FOUND', 'User not found');
+    if (!other || !(await canReach(this.prisma, userId, otherUserId))) {
+      throw new AppError('NOT_FOUND', 'User not found');
+    }
 
     const directKey = directKeyOf(userId, otherUserId);
     let conversationId = (
@@ -444,7 +491,7 @@ export class ConversationsService {
         blocking: { none: { blockedId: userId } },
       },
     });
-    if (found !== memberIds.length)
+    if (found !== memberIds.length || !(await allTogether(this.prisma, [userId, ...memberIds])))
       throw new AppError('VALIDATION_FAILED', 'One or more people were not found');
 
     const conversation = await this.prisma.$transaction(async (tx) => {

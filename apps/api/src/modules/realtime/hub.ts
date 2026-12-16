@@ -19,6 +19,7 @@ export const rooms = {
   conversation: (conversationId: string) => `conv:${conversationId}`,
   session: (sessionId: string) => `session:${sessionId}`,
   presence: (userId: string) => `presence:${userId}`,
+  workspace: (workspaceId: string) => `ws:${workspaceId}`,
 };
 
 /**
@@ -85,6 +86,33 @@ export class RealtimeHub {
   leaveConversation(userIds: string[], conversationId: string): void {
     if (userIds.length === 0) return;
     this.io?.in(userIds.map(rooms.user)).socketsLeave(rooms.conversation(conversationId));
+  }
+
+  /** Stops one person's devices watching another's presence. */
+  /**
+   * Takes a person off every shared board and file. Their client joins again, which gives
+   * access only where they still belong.
+   */
+  async closeWorkspaces(userId: string): Promise<void> {
+    const sockets = (await this.io?.in(rooms.user(userId)).fetchSockets()) ?? [];
+    for (const socket of sockets) {
+      for (const room of [...socket.rooms]) {
+        if (!room.startsWith(rooms.workspace(''))) continue;
+        socket.leave(room);
+        socket.emit('workspace:reset', { id: room.slice(rooms.workspace('').length) });
+      }
+    }
+  }
+
+  /** The board or file is gone: everyone on it has to let go. */
+  closeWorkspace(workspaceId: string): void {
+    const room = rooms.workspace(workspaceId);
+    this.io?.to(room).emit('workspace:reset', { id: workspaceId });
+    this.io?.in(room).socketsLeave(room);
+  }
+
+  unwatchPresence(watcherId: string, watchedId: string): void {
+    this.io?.in(rooms.user(watcherId)).socketsLeave(rooms.presence(watchedId));
   }
 
   /** Signs a session out of realtime immediately (it was revoked elsewhere). */

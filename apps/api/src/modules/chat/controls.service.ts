@@ -1,6 +1,7 @@
 import type { ConversationDto } from '@zevora/contracts';
 import type { PrismaClient } from '@zevora/db';
 import { AppError } from '../../lib/app-error.js';
+import { requireInside } from '../organizations/walls.js';
 import type { RealtimeHub } from '../realtime/hub.js';
 import type { ChatSettings, ConversationsService } from './conversations.service.js';
 import type { MessagesService } from './messages.service.js';
@@ -66,12 +67,13 @@ export class ChatControlsService {
     seconds: number,
   ): Promise<ConversationDto> {
     const member = await this.conversations.requireMember(userId, conversationId);
+    await requireInside(this.prisma, userId, conversationId);
     const conversation = await this.prisma.conversation.findUniqueOrThrow({
       where: { id: conversationId },
       select: { type: true, settings: true },
     });
     const settings = conversation.settings as ChatSettings;
-    if (settings.aiChat || settings.botChat) {
+    if (settings.aiChat || settings.botChat || settings.notices) {
       throw new AppError(
         'VALIDATION_FAILED',
         'Private chats with Zevora AI and bots keep their messages',

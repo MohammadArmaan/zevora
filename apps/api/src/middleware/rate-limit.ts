@@ -29,6 +29,12 @@ export const RULES = {
   /** A door scanning a queue: many a minute, but not a guessing game. */
   checkIn: { name: 'check-in', limit: 120, windowMs: 60_000 },
   orderCreate: { name: 'order-create', limit: 30, windowMs: 3_600_000 },
+  /** Each one emails somebody. */
+  orgInvite: { name: 'org-invite', limit: 60, windowMs: 3_600_000 },
+  /** Compiling happens on a free public service: go gently. */
+  codeRun: { name: 'code-run', limit: 10, windowMs: 60_000 },
+  workspaceCreate: { name: 'workspace-create', limit: 30, windowMs: 3_600_000 },
+  workspaceJoin: { name: 'workspace-join', limit: 60, windowMs: 60_000 },
   billingChange: { name: 'billing-change', limit: 10, windowMs: 3_600_000 },
   report: { name: 'report', limit: 10, windowMs: 3_600_000 },
   storyPost: { name: 'story-post', limit: 30, windowMs: 3_600_000 },

@@ -305,6 +305,13 @@ export class CallsService {
     );
   }
 
+  /** Ends this person's call in a chat that has just been closed to them. */
+  async endIn(userId: string, conversationId: string): Promise<void> {
+    const callId = await this.redis.get(busyKey(userId));
+    const state = callId ? await this.load(callId) : null;
+    if (state?.conversationId === conversationId) await this.finish(state.id, 'ENDED');
+  }
+
   /** Ends a call exactly once, tells both people, and writes it into the chat history. */
   private async finish(callId: string, reason: CallEndReason): Promise<void> {
     const state = await this.load(callId);

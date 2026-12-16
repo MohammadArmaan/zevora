@@ -294,3 +294,27 @@ export function passwordChangedMessage(to: string): MailMessage {
     }),
   };
 }
+
+export function organizationInviteMessage(
+  to: string,
+  organization: string,
+  inviter: string,
+  link: string,
+): MailMessage {
+  const line = `${inviter} invited you to join ${organization} on Zevora.`;
+  return {
+    to,
+    subject: `Join ${organization} on Zevora`,
+    text: `${line}\n\nSign in with this email address to accept:\n${link}\n\nThe invitation expires in 14 days.`,
+    html: layout({
+      title: 'You are invited',
+      tag: 'Team',
+      preview: line,
+      body:
+        paragraph(escapeHtml(line)) +
+        paragraph('Sign in with this email address to accept. The invitation expires in 14 days.') +
+        button(link, 'See the invitation') +
+        rawLink(link),
+    }),
+  };
+}

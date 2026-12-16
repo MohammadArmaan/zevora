@@ -3,6 +3,8 @@ import { planLimitsSchema, type PlanKey, type PlanLimits } from '@zevora/contrac
 import type { Redis } from 'ioredis';
 
 export const FREE_PLAN: PlanKey = 'free';
+/** The plan whose owner can run an organisation. */
+export const ORGANIZATION_PLAN: PlanKey = 'enterprise';
 
 /** How long an active subscription is trusted past its period end while the renewal event is due. */
 const RENEWAL_SLACK_MS = 3 * 86_400_000;
@@ -63,9 +65,38 @@ export class EntitlementsService {
     };
   }
 
+  /**
+   * The daily AI allowance and group call size: your own plan's, raised while you belong to an
+   * organisation whose owner pays for Enterprise. Read live, so removal ends it at once. Other
+   * limits (bots, orders) stay personal, or every member would get the organisation's share.
+   */
+  async usageLimits(userId: string): Promise<{ limits: PlanLimits; organization: string | null }> {
+    const [own, memberships] = await Promise.all([
+      this.of(userId),
+      this.prisma.organizationMember.findMany({
+        where: { userId, organization: { ownerId: { not: userId } } },
+        select: { organization: { select: { name: true, ownerId: true } } },
+        orderBy: { joinedAt: 'asc' },
+      }),
+    ]);
+    for (const { organization } of memberships) {
+      const { plan, limits } = await this.of(organization.ownerId);
+      if (plan.key !== ORGANIZATION_PLAN || plan.rank <= own.plan.rank) continue;
+      return {
+        limits: {
+          ...own.limits,
+          aiRequestsPerDay: Math.max(own.limits.aiRequestsPerDay, limits.aiRequestsPerDay),
+          groupCallSize: Math.max(own.limits.groupCallSize, limits.groupCallSize),
+        },
+        organization: organization.name,
+      };
+    }
+    return { limits: own.limits, organization: null };
+  }
+
   /** Uses one of today's AI requests (UTC day). False when the allowance is spent. */
   async takeAiRequest(userId: string): Promise<boolean> {
-    const { limits } = await this.of(userId);
+    const { limits } = await this.usageLimits(userId);
     const key = dayKey(userId);
     const used = await this.redis.incr(key);
     if (used === 1) await this.redis.expire(key, 2 * 86_400);

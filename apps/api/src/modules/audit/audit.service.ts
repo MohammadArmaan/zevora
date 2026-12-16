@@ -16,7 +16,14 @@ export type AuditAction =
   | 'session.revoked_all'
   | 'user.username_changed'
   | 'user.avatar_changed'
-  | 'user.avatar_imported';
+  | 'user.avatar_imported'
+  | 'org.created'
+  | 'org.deleted'
+  | 'org.invited'
+  | 'org.member_joined'
+  | 'org.member_removed'
+  | 'org.member_left'
+  | 'org.role_changed';
 
 export interface AuditEntry {
   action: AuditAction;

@@ -9,6 +9,7 @@ import type { PresenceService } from '../presence/presence.service.js';
 import { plainText, type AiService } from './ai.service.js';
 import type { LlmProvider } from './llm.js';
 import { autoReplyPrompt } from './prompts.js';
+import { shutOut } from '../organizations/walls.js';
 
 /** At most one automatic reply per chat in this long. */
 const COOLDOWN_S = 120;
@@ -63,8 +64,9 @@ export class AutoReplyService {
         0n,
       );
       let sent = 0;
+      const shut = await shutOut(this.prisma, conversationId);
       for (const member of conversation.members) {
-        if (member.userId === senderId || sent >= 2) continue;
+        if (member.userId === senderId || sent >= 2 || shut.has(member.userId)) continue;
         const prefs = preferencesSchema.safeParse(member.user.profile?.preferences ?? {});
         if (!prefs.success) continue;
         const auto = prefs.data.autoReply;

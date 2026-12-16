@@ -23,6 +23,7 @@ import type { ChatSettings, ConversationsService } from './conversations.service
 import { firstUrl, type LinkPreviewService } from './link-preview.js';
 import { messageInclude, toMessageDto, type MessageRow } from './mappers.js';
 import { requireNotBlocked } from '../safety/blocks.js';
+import { canReach, shutFor, shutOut } from '../organizations/walls.js';
 
 const isUniqueViolation = (error: unknown) =>
   error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
@@ -99,7 +100,9 @@ export class MessagesService {
             }
           : {}),
         ...(input.calendarEvent ? { calendarEvent: input.calendarEvent } : {}),
-        ...(input.contactUserId ? { contact: await this.contactCard(input.contactUserId) } : {}),
+        ...(input.contactUserId
+          ? { contact: await this.contactCard(userId, input.contactUserId) }
+          : {}),
       };
       const sticker =
         input.type === 'STICKER' ? await this.ownSticker(userId, input.stickerId) : null;
@@ -141,12 +144,14 @@ export class MessagesService {
   }
 
   /** The public bits of a person, the same ones search already exposes. */
-  private async contactCard(userId: string) {
+  private async contactCard(viewerId: string, userId: string) {
     const user = await this.prisma.user.findFirst({
       where: { id: userId, status: 'ACTIVE', username: { not: null } },
       select: { id: true, username: true, profile: { select: { displayName: true } } },
     });
-    if (!user) throw new AppError('VALIDATION_FAILED', 'That person was not found');
+    if (!user || !(await canReach(this.prisma, viewerId, userId))) {
+      throw new AppError('VALIDATION_FAILED', 'That person was not found');
+    }
     return {
       userId: user.id,
       username: user.username,
@@ -186,6 +191,34 @@ export class MessagesService {
     const dto = await this.reload(row.id);
     this.broadcastUpdate(dto);
     return dto;
+  }
+
+  /** A line written by Zevora itself in a chat only it writes in (see organisation invitations). */
+  async postNotice(conversationId: string, metadata: Prisma.InputJsonObject): Promise<void> {
+    const stored = await this.prisma.$transaction(async (tx) => {
+      const conversation = await tx.conversation.update({
+        where: { id: conversationId },
+        data: { lastSeq: { increment: 1 }, lastMessageAt: new Date() },
+        select: { lastSeq: true, type: true },
+      });
+      const message = await tx.message.create({
+        data: {
+          conversationId,
+          seq: conversation.lastSeq,
+          senderId: null,
+          type: 'SYSTEM',
+          clientMessageId: randomUUID(),
+          metadata,
+        },
+        include: messageInclude,
+      });
+      await tx.conversationMember.updateMany({
+        where: { conversationId, leftAt: null },
+        data: { unreadCount: { increment: 1 } },
+      });
+      return { message, type: conversation.type };
+    });
+    await this.publish(stored.type, await toMessageDto(stored.message, this.storage), '');
   }
 
   /** Adds a finished call to the chat history (a system line like "Missed video call"). */
@@ -253,7 +286,11 @@ export class MessagesService {
         include: messageInclude,
       });
       await tx.conversationMember.updateMany({
-        where: { conversationId, leftAt: null },
+        where: {
+          conversationId,
+          leftAt: null,
+          userId: { notIn: [...(await shutOut(tx, conversationId)).keys()] },
+        },
         data: { unreadCount: { increment: 1 } },
       });
       return { message, type: conversation.type };
@@ -344,7 +381,11 @@ export class MessagesService {
         include: messageInclude,
       });
       await tx.conversationMember.updateMany({
-        where: { conversationId: input.conversationId, leftAt: null, userId: { not: userId } },
+        where: {
+          conversationId: input.conversationId,
+          leftAt: null,
+          userId: { not: userId, notIn: [...(await shutOut(tx, input.conversationId)).keys()] },
+        },
         data: { unreadCount: { increment: 1 } },
       });
       // The sender has, by definition, read and received everything up to their own message.
@@ -362,7 +403,10 @@ export class MessagesService {
 
   /** In an announcement group only admins may write. */
   private async requireCanPost(
-    db: Pick<PrismaClient, 'conversationMember' | 'userBlock'>,
+    db: Pick<
+      PrismaClient,
+      'conversationMember' | 'userBlock' | 'organizationMember' | 'conversation'
+    >,
     userId: string,
     conversationId: string,
   ): Promise<void> {
@@ -371,6 +415,9 @@ export class MessagesService {
       where: { conversationId_userId: { conversationId, userId } },
       select: { role: true, conversation: { select: { type: true, settings: true } } },
     });
+    if ((member?.conversation.settings as ChatSettings | undefined)?.notices) {
+      throw new AppError('FORBIDDEN', 'Only Zevora writes in this chat');
+    }
     if (
       member &&
       member.role === 'MEMBER' &&
@@ -432,7 +479,11 @@ export class MessagesService {
         include: messageInclude,
       });
       await tx.conversationMember.updateMany({
-        where: { conversationId, leftAt: null, userId: { not: ownerId } },
+        where: {
+          conversationId,
+          leftAt: null,
+          userId: { not: ownerId, notIn: [...(await shutOut(tx, conversationId)).keys()] },
+        },
         data: { unreadCount: { increment: 1 } },
       });
       return { message, type: conversation.type };
@@ -464,10 +515,15 @@ export class MessagesService {
     senderId: string,
   ): Promise<void> {
     try {
-      const members = await this.prisma.conversationMember.findMany({
-        where: { conversationId: message.conversationId, leftAt: null },
-        select: { userId: true, unreadCount: true },
-      });
+      const shut = await shutOut(this.prisma, message.conversationId);
+      // Whoever the organisation lock closes out must not be listening when this goes out.
+      this.hub.leaveConversation([...shut.keys()], message.conversationId);
+      const members = (
+        await this.prisma.conversationMember.findMany({
+          where: { conversationId: message.conversationId, leftAt: null },
+          select: { userId: true, unreadCount: true },
+        })
+      ).filter((m) => !shut.has(m.userId));
       // First message of a DM: only now does the recipient's chat list learn about it.
       if (type === 'DIRECT' && message.seq === 1) {
         const others = members.map((m) => m.userId).filter((id) => id !== senderId);
@@ -516,10 +572,13 @@ export class MessagesService {
     if (query.beforeSeq !== undefined) seq.lt = BigInt(query.beforeSeq);
     if (forward) seq.gt = BigInt(Math.max(query.afterSeq!, Number(floor)));
 
+    const shut = await shutFor(this.prisma, userId, conversationId);
     const rows = await this.prisma.message.findMany({
       where: {
         conversationId,
         seq,
+        // A chat closed by the organisation lock keeps only what came before it.
+        ...(shut ? { createdAt: { lt: shut.since } } : {}),
         hiddenFor: { none: { userId } },
         OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
       },
@@ -546,7 +605,10 @@ export class MessagesService {
     const hidden = await this.prisma.messageHidden.findUnique({
       where: { messageId_userId: { messageId, userId } },
     });
-    if (row.seq <= floor || hidden) throw new AppError('NOT_FOUND', 'Message not found');
+    const shut = await shutFor(this.prisma, userId, row.conversationId);
+    if (row.seq <= floor || hidden || (shut && row.createdAt >= shut.since)) {
+      throw new AppError('NOT_FOUND', 'Message not found');
+    }
     return row;
   }
 
@@ -607,6 +669,7 @@ export class MessagesService {
       });
       return;
     }
+    await requireNotBlocked(this.prisma, userId, row.conversationId);
 
     const metadata = row.metadata as { requestedBy?: string; ai?: boolean };
     const assistant = metadata.ai === true && row.senderId === null;
@@ -791,13 +854,15 @@ export class MessagesService {
 
   // ── Receipts ───────────────────────────────────────────────────────────────
 
-  private emitReceipt(
+  private async emitReceipt(
     conversationId: string,
     userId: string,
     deliveredSeq: bigint,
     readSeq: bigint,
     shareRead: boolean,
   ) {
+    // Reading a closed chat is private: the people in it hear nothing.
+    if (await shutFor(this.prisma, userId, conversationId)) return;
     this.hub.toConversation(conversationId, 'receipt:update', {
       conversationId,
       userId,
@@ -829,7 +894,7 @@ export class MessagesService {
       where: { conversationId_userId: { conversationId, userId } },
       data: { lastDeliveredSeq: target },
     });
-    this.emitReceipt(
+    await this.emitReceipt(
       conversationId,
       userId,
       target,
@@ -853,7 +918,7 @@ export class MessagesService {
       RETURNING m.conversation_id, c.last_seq, m.last_read_seq`;
     const share = changed.length ? await this.sharesReadReceipts(userId) : true;
     for (const row of changed) {
-      this.emitReceipt(row.conversation_id, userId, row.last_seq, row.last_read_seq, share);
+      await this.emitReceipt(row.conversation_id, userId, row.last_seq, row.last_read_seq, share);
     }
   }
 
@@ -900,7 +965,7 @@ export class MessagesService {
         .catch((error: unknown) => this.logger.warn({ err: error }, 'read observer failed'));
     }
     if (readUpTo > member.lastReadSeq || deliveredUpTo > member.lastDeliveredSeq) {
-      this.emitReceipt(
+      await this.emitReceipt(
         conversationId,
         userId,
         deliveredUpTo,

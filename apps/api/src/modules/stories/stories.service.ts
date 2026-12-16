@@ -20,6 +20,7 @@ import { AppError } from '../../lib/app-error.js';
 import { toUserSummary, userSummaryInclude } from '../chat/mappers.js';
 import type { MessagesService } from '../chat/messages.service.js';
 import { aliasesOf, blockedWith } from '../safety/blocks.js';
+import { unreachable } from '../organizations/walls.js';
 import { ATTACHMENT_URL_TTL_SECONDS, type MediaService } from '../media/media.service.js';
 import type { UploadedFile } from '../media/media.service.js';
 
@@ -61,7 +62,9 @@ export class StoriesService {
       select: { senderId: true },
     });
     const blocked = await blockedWith(this.prisma, userId);
-    return spoke.map((m) => m.senderId!).filter((id) => !blocked.has(id));
+    const authors = spoke.map((m) => m.senderId!).filter((id) => !blocked.has(id));
+    const outside = await unreachable(this.prisma, userId, authors);
+    return authors.filter((id) => !outside.has(id));
   }
 
   async feed(userId: string): Promise<StoryGroup[]> {
@@ -243,21 +246,21 @@ export class StoriesService {
       },
     });
     if (!story) throw new AppError('NOT_FOUND', 'Story not found');
-    const aliases = await aliasesOf(
-      this.prisma,
-      userId,
-      story.views.map((v) => v.viewer.id),
-    );
+    const viewerIds = story.views.map((v) => v.viewer.id);
+    const aliases = await aliasesOf(this.prisma, userId, viewerIds);
+    const outside = await unreachable(this.prisma, userId, viewerIds);
     return Promise.all(
-      story.views.map(async (v) => {
-        const { id, displayName, avatarUrl } = await toUserSummary(v.viewer, this.storage);
-        return {
-          id,
-          displayName: aliases.get(id) ?? displayName,
-          avatarUrl,
-          viewedAt: v.createdAt.toISOString(),
-        };
-      }),
+      story.views
+        .filter((v) => !outside.has(v.viewer.id))
+        .map(async (v) => {
+          const { id, displayName, avatarUrl } = await toUserSummary(v.viewer, this.storage);
+          return {
+            id,
+            displayName: aliases.get(id) ?? displayName,
+            avatarUrl,
+            viewedAt: v.createdAt.toISOString(),
+          };
+        }),
     );
   }
 

@@ -55,7 +55,12 @@ export const billingOverviewSchema = z.object({
   plans: z.array(planSchema),
   currentPlan: planKeySchema,
   subscription: subscriptionSchema.nullable(),
-  usage: z.object({ aiRequestsToday: z.number().int() }),
+  usage: z.object({
+    aiRequestsToday: z.number().int(),
+    aiRequestsPerDay: z.number().int(),
+    /** The organisation raising your allowance above your own plan, if one is. */
+    organization: z.string().nullable(),
+  }),
   payments: z.array(paymentSchema),
 });
 export type BillingOverview = z.infer<typeof billingOverviewSchema>;

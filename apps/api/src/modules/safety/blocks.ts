@@ -1,12 +1,17 @@
 import type { PrismaClient } from '@zevora/db';
 import { AppError } from '../../lib/app-error.js';
+import { requireInside } from '../organizations/walls.js';
 
-/** Stops anything new passing through a DIRECT chat once either person has blocked the other. */
+/**
+ * Stops anything new passing through a chat that the organisation lock has closed, or through
+ * a DIRECT chat once either person has blocked the other.
+ */
 export async function requireNotBlocked(
-  db: Pick<PrismaClient, 'userBlock'>,
+  db: Pick<PrismaClient, 'userBlock' | 'organizationMember' | 'conversation'>,
   userId: string,
   conversationId: string,
 ): Promise<void> {
+  await requireInside(db, userId, conversationId);
   const inThisChat = {
     memberships: { some: { conversationId, conversation: { type: 'DIRECT' as const } } },
   };

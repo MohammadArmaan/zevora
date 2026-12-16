@@ -78,9 +78,15 @@ export class EmailAutomations implements MailJobHandlers {
 
   // ── Welcome and feedback ──────────────────────────────────────────────────
 
+  /** Set by the container: whatever else waits for an address to be proven. */
+  onVerified?: (userId: string) => Promise<void>;
+
   /** Once per account, however the email was verified (link, code or Google). */
   async onUserVerified(userId: string): Promise<void> {
     if (!(await this.redis.set(welcomedKey(userId), '1', 'EX', 90 * 24 * 3600, 'NX'))) return;
+    await this.onVerified?.(userId).catch((error: unknown) =>
+      this.logger.warn({ err: error, userId }, 'after-verification work failed'),
+    );
     // The account is already verified at this point: a mail problem must not fail the request.
     try {
       const user = await this.load(userId);

@@ -227,3 +227,19 @@ Group chats call through a LiveKit SFU. Our sockets only start, join and leave; 
 - The token is a 6 h LiveKit room token for room `zevora-<conversationId>`: identity = user id, name = display name, publish and subscribe allowed.
 - Roster lives in Redis (`gcall:<conversationId>`); a dropped socket frees its seat. When the last person leaves the call is recorded as a SYSTEM message `{ event: 'CALL', group: true, callKind, outcome: 'ENDED' | 'MISSED', durationMs, participants }` (MISSED = nobody else joined).
 - Local dev: `pnpm infra:up` starts LiveKit (dev keys in `infrastructure/livekit/livekit.yaml`; the `.env` values are `ws://localhost:7880` / `devkey` / `devsecret-devsecret-devsecret-0123`). Production: LiveKit Cloud free tier first, self-hosted later, same variables.
+
+## 14. Shared boards and code (workspace)
+
+For members of the organisation that owns the board or file. `update` is a binary Yjs message; awareness carries names and cursors.
+
+| Event                   | Dir | Payload                                                                 |
+| ----------------------- | --- | ----------------------------------------------------------------------- |
+| `workspace:join`        | C→S | `{ id, clientId }` ack `{ state, canEdit }`                             |
+| `workspace:update`      | C↔S | `{ id, update }` (≤ 400 KB; acked to the sender, relayed to the others) |
+| `workspace:awareness`   | C↔S | `{ id, update }` (≤ 8 KB, fire-and-forget)                              |
+| `workspace:leave`       | C→S | `{ id }`                                                                |
+| `workspace:peer-joined` | S→C | `{ id }`: others send their cursor again                                |
+| `workspace:peer-left`   | S→C | `{ id, clientId }`                                                      |
+| `workspace:reset`       | S→C | `{ id }`: join again (membership changed, or it was deleted)            |
+
+The socket frame limit is 512 KB to allow for board changes.

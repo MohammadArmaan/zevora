@@ -129,6 +129,10 @@ model User {
   subscriptions        Subscription[]
   payments             Payment[]
   sellerAccount        SellerAccount?
+  organizationOwned    Organization?        @relation("OrganizationOwner")
+  workspaces           Workspace[]
+  organizations        OrganizationMember[]
+  organizationInvites  OrganizationInvite[]
 
   @@map("users")
 }
@@ -245,29 +249,29 @@ model AuditLog {
 
 /// Any binary stored in object storage. Bytes never live in Postgres (docs/DATABASE_SCHEMA.md §5).
 model MediaAsset {
-  id           String      @id @default(uuid(7)) @db.Uuid
-  ownerId      String      @map("owner_id") @db.Uuid
-  kind         MediaKind
-  status       MediaStatus @default(PENDING)
-  bucket       String
-  storageKey   String      @unique @map("storage_key")
-  declaredMime String      @map("declared_mime")
-  detectedMime String?     @map("detected_mime")
-  sizeBytes    Int         @map("size_bytes")
-  width        Int?
-  height       Int?
-  durationMs   Int?        @map("duration_ms")
-  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
-  processedAt  DateTime?   @map("processed_at") @db.Timestamptz(3)
-  deletedAt    DateTime?   @map("deleted_at") @db.Timestamptz(3)
+  id             String      @id @default(uuid(7)) @db.Uuid
+  ownerId        String      @map("owner_id") @db.Uuid
+  kind           MediaKind
+  status         MediaStatus @default(PENDING)
+  bucket         String
+  storageKey     String      @unique @map("storage_key")
+  declaredMime   String      @map("declared_mime")
+  detectedMime   String?     @map("detected_mime")
+  sizeBytes      Int         @map("size_bytes")
+  width          Int?
+  height         Int?
+  durationMs     Int?        @map("duration_ms")
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  processedAt    DateTime?   @map("processed_at") @db.Timestamptz(3)
+  deletedAt      DateTime?   @map("deleted_at") @db.Timestamptz(3)
   /// Chat uploads are scoped to the conversation they were uploaded for.
-  conversationId String?    @map("conversation_id") @db.Uuid
-  fileName     String?     @map("file_name")
+  conversationId String?     @map("conversation_id") @db.Uuid
+  fileName       String?     @map("file_name")
   /// Small preview image (images only).
-  thumbKey     String?     @map("thumb_key")
+  thumbKey       String?     @map("thumb_key")
 
-  owner         User         @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  avatarProfile UserProfile? @relation("ProfileAvatar")
+  owner         User                @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  avatarProfile UserProfile?        @relation("ProfileAvatar")
   attachments   MessageAttachment[]
   stickers      Sticker[]
   storyMedia    Story[]             @relation("StoryMedia")
@@ -360,15 +364,15 @@ model Message {
   createdAt          DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-  sender       User?        @relation(fields: [senderId], references: [id], onDelete: SetNull)
-  replyTo      Message?     @relation("MessageReplies", fields: [replyToMessageId], references: [id], onDelete: SetNull)
-  replies      Message[]    @relation("MessageReplies")
+  conversation Conversation        @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       User?               @relation(fields: [senderId], references: [id], onDelete: SetNull)
+  replyTo      Message?            @relation("MessageReplies", fields: [replyToMessageId], references: [id], onDelete: SetNull)
+  replies      Message[]           @relation("MessageReplies")
   reactions    MessageReaction[]
   responses    MessageResponse[]
   hiddenFor    MessageHidden[]
   attachments  MessageAttachment[]
-  linkPreview  LinkPreview? @relation(fields: [linkPreviewId], references: [id], onDelete: SetNull)
+  linkPreview  LinkPreview?        @relation(fields: [linkPreviewId], references: [id], onDelete: SetNull)
 
   @@unique([conversationId, seq])
   @@unique([senderId, clientMessageId])
@@ -496,7 +500,7 @@ model Bot {
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  owner User              @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  owner    User              @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   chats    ConversationBot[]
   listings Listing[]
 
@@ -526,23 +530,23 @@ enum StoryKind {
 
 /// A post that disappears after a day.
 model Story {
-  id         String    @id @default(uuid(7)) @db.Uuid
-  authorId   String    @map("author_id") @db.Uuid
-  kind       StoryKind
-  assetId    String?   @map("asset_id") @db.Uuid
+  id           String    @id @default(uuid(7)) @db.Uuid
+  authorId     String    @map("author_id") @db.Uuid
+  kind         StoryKind
+  assetId      String?   @map("asset_id") @db.Uuid
   /// The author's own song; otherwise `trackId` names a built-in one.
-  audioId    String?   @map("audio_id") @db.Uuid
-  trackId    String?   @map("track_id") @db.VarChar(40)
-  caption    String    @default("")
-  background String    @default("") @db.VarChar(20)
-  filter     String    @default("none") @db.VarChar(20)
+  audioId      String?   @map("audio_id") @db.Uuid
+  trackId      String?   @map("track_id") @db.VarChar(40)
+  caption      String    @default("")
+  background   String    @default("") @db.VarChar(20)
+  filter       String    @default("none") @db.VarChar(20)
   /// How the author zoomed and moved a video inside the 9:16 frame: { zoom, x, y }. Applied
   /// when shown, so the video file is never re-encoded. Null for older stories.
-  framing    Json?
+  framing      Json?
   /// Where in the song playback starts, so the chorus can be chosen.
-  audioStartMs Int     @default(0) @map("audio_start_ms")
-  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(3)
+  audioStartMs Int       @default(0) @map("audio_start_ms")
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt    DateTime  @map("expires_at") @db.Timestamptz(3)
 
   author User        @relation(fields: [authorId], references: [id], onDelete: Cascade)
   asset  MediaAsset? @relation("StoryMedia", fields: [assetId], references: [id], onDelete: Cascade)
@@ -667,11 +671,11 @@ enum SubscriptionStatus {
 
 /// Prices and limits. Seeded by the migration; edit the row to change them.
 model Plan {
-  key          String  @id
+  key          String @id
   name         String
   tagline      String
-  monthlyPaise Int     @map("monthly_paise")
-  yearlyPaise  Int     @map("yearly_paise")
+  monthlyPaise Int    @map("monthly_paise")
+  yearlyPaise  Int    @map("yearly_paise")
   /// Validated by `planLimitsSchema`.
   limits       Json
   /// Higher is a bigger plan: upgrades may only go up.
@@ -841,4 +845,87 @@ model Ticket {
 
   @@index([orderId])
   @@map("tickets")
+}
+
+// ── Organisations (docs/ENTERPRISE_SUBSCRIPTIONS.md) ────────────────────────
+
+enum OrganizationRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+/// A team paid for by its owner's Enterprise plan. One per owner.
+model Organization {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  name      String   @db.VarChar(60)
+  ownerId   String   @unique @map("owner_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  owner      User                 @relation("OrganizationOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  members    OrganizationMember[]
+  invites    OrganizationInvite[]
+  workspaces Workspace[]
+
+  @@map("organizations")
+}
+
+/// Removing someone deletes their row, so their access ends with it.
+model OrganizationMember {
+  organizationId String           @map("organization_id") @db.Uuid
+  userId         String           @map("user_id") @db.Uuid
+  role           OrganizationRole @default(MEMBER)
+  joinedAt       DateTime         @default(now()) @map("joined_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([organizationId, userId])
+  @@index([userId])
+  @@map("organization_members")
+}
+
+/// Waiting to be accepted by whoever signs in with this (verified) address.
+model OrganizationInvite {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  email          String   @db.Citext
+  /// What the admin typed: the address, or "@username" so that person's address stays private.
+  invitedAs      String   @map("invited_as") @db.Citext
+  invitedById    String   @map("invited_by_id") @db.Uuid
+  expiresAt      DateTime @map("expires_at") @db.Timestamptz(3)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  invitedBy    User         @relation(fields: [invitedById], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, invitedAs])
+  @@index([email])
+  @@map("organization_invites")
+}
+
+enum WorkspaceKind {
+  CODE
+  BOARD
+}
+
+/// A code file or a whiteboard that an organisation's members edit together.
+/// `state` is the shared (Yjs) document as base64, encrypted like other private text.
+model Workspace {
+  id             String        @id @default(uuid(7)) @db.Uuid
+  organizationId String        @map("organization_id") @db.Uuid
+  kind           WorkspaceKind
+  title          String
+  language       String?       @db.VarChar(20)
+  state          String        @default("")
+  createdById    String?       @map("created_by_id") @db.Uuid
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdBy    User?        @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, updatedAt])
+  @@map("workspaces")
 }

@@ -51,11 +51,16 @@ import { MessagesService } from './modules/chat/messages.service.js';
 import { CallsService } from './modules/calls/calls.service.js';
 import { GroupCallsService } from './modules/calls/group-calls.service.js';
 import { MediaService } from './modules/media/media.service.js';
+import { LockSync } from './modules/organizations/lock-sync.js';
+import { OrganizationsService } from './modules/organizations/organizations.service.js';
 import { PresenceService } from './modules/presence/presence.service.js';
 import { WebPushSender, type PushSender } from './modules/push/push-sender.js';
 import { PushService } from './modules/push/push.service.js';
 import { RealtimeHub } from './modules/realtime/hub.js';
 import { UsersService } from './modules/users/users.service.js';
+import { CodeRunner } from './modules/workspaces/code-runner.js';
+import { WorkspaceDocs } from './modules/workspaces/workspace-docs.js';
+import { WorkspacesService } from './modules/workspaces/workspaces.service.js';
 import { SafetyService } from './modules/safety/safety.service.js';
 import { SecretBox } from './lib/secret-box.js';
 import { OrdersService } from './modules/shop/orders.service.js';
@@ -90,6 +95,9 @@ export interface Container {
   controls: ChatControlsService;
   bots: BotsService;
   billing: BillingService;
+  organizations: OrganizationsService;
+  workspaces: WorkspacesService;
+  workspaceDocs: WorkspaceDocs;
   shop: ShopService;
   orders: OrdersService;
   sales: SalesService;
@@ -122,6 +130,8 @@ export interface ContainerOverrides {
   billingProvider?: BillingProvider;
   /** Stands in for Razorpay when checking a seller's keys. */
   sellerFetch?: typeof fetch;
+  /** Stands in for the compile service. */
+  codeFetch?: typeof fetch;
 }
 
 function createBillingProvider(env: Env, logger: Logger): BillingProvider | undefined {
@@ -155,6 +165,12 @@ export async function createContainer(
   });
   if (!env.MESSAGE_ENCRYPTION_KEYS && env.NODE_ENV === 'production') {
     logger.warn('MESSAGE_ENCRYPTION_KEYS is not set: private text is stored unencrypted');
+  }
+  if (
+    env.NODE_ENV === 'development' &&
+    !['localhost', '127.0.0.1', 'redis'].includes(new URL(env.REDIS_URL).hostname)
+  ) {
+    logger.warn('REDIS_URL is not local: development spends the shared Redis quota');
   }
   const redis = createRedis(env.REDIS_URL, 'cache', logger);
   const closers: Array<() => Promise<unknown>> = [];
@@ -315,6 +331,26 @@ export async function createContainer(
     groupCalls.evict(userId, id),
   );
   const controls = new ChatControlsService(prisma, conversations, messages, hub);
+  const organizations = new OrganizationsService(
+    prisma,
+    entitlements,
+    emailQueue,
+    audit,
+    env,
+    { conversations, messages, groups },
+    new LockSync(prisma, hub, conversations, calls, groupCalls, logger),
+    logger,
+  );
+  automations.onVerified = (userId) => organizations.deliverInvites(userId);
+  const workspaceDocs = new WorkspaceDocs(prisma, logger);
+  const workspaces = new WorkspacesService(
+    prisma,
+    entitlements,
+    redis,
+    hub,
+    workspaceDocs,
+    new CodeRunner(logger, overrides.codeFetch),
+  );
   const media = new MediaService(prisma, storage, conversations, logger);
 
   const stories = new StoriesService(prisma, storage, media, messages, logger);
@@ -375,6 +411,9 @@ export async function createContainer(
     automations,
     ai,
     billing,
+    organizations,
+    workspaces,
+    workspaceDocs,
     shop,
     orders,
     sales,
@@ -391,6 +430,8 @@ export async function createContainer(
     mailer,
     processors: { email: { processor: emailProcessor(mailer, automations), concurrency: 2 } },
     dispose: async () => {
+      // Unsaved board and code changes go to the database before it is let go.
+      await workspaceDocs.close();
       await Promise.allSettled(closers.map((close) => close()));
       await Promise.allSettled([prisma.$disconnect(), redis.quit()]);
     },

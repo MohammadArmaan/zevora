@@ -15,6 +15,7 @@ import type { ObjectStorage } from '../../infra/storage.js';
 import { AppError } from '../../lib/app-error.js';
 import type { AuditService } from '../audit/audit.service.js';
 import { toUserSummary, userSummaryInclude } from '../chat/mappers.js';
+import { reachableBy } from '../organizations/walls.js';
 import { processAvatar } from './avatar.js';
 import { googleAvatarUrl, type ImageFetcher } from './remote-image.js';
 
@@ -43,7 +44,12 @@ export class UsersService {
    */
   async findByUsername(requesterId: string, username: string): Promise<UserSummary[]> {
     const user = await this.prisma.user.findFirst({
-      where: { username, status: 'ACTIVE', id: { not: requesterId } },
+      where: {
+        username,
+        status: 'ACTIVE',
+        id: { not: requesterId },
+        ...(await reachableBy(this.prisma, requesterId)),
+      },
       include: userSummaryInclude,
     });
     return user ? [await toUserSummary(user, this.storage)] : [];

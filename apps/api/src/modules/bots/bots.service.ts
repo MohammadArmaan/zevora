@@ -13,6 +13,7 @@ import { z } from 'zod';
 import { AppError } from '../../lib/app-error.js';
 import type { LlmProvider } from '../ai/llm.js';
 import { botDraftPrompt, botPrompt } from '../ai/prompts.js';
+import { reachableBy, requireInside } from '../organizations/walls.js';
 import type { ChatSettings, ConversationsService } from '../chat/conversations.service.js';
 
 const card = { id: true, name: true, handle: true, emoji: true, about: true } as const;
@@ -77,7 +78,7 @@ export class BotsService {
   async search(userId: string, query: string): Promise<BotCard[]> {
     const q = query.trim().replace(/^@/, '').toLowerCase();
     if (q.length < 3) return [];
-    const visible = this.visibleTo(userId);
+    const visible = await this.visibleTo(userId);
     const found = await this.prisma.bot.findMany({
       where: {
         AND: [
@@ -102,7 +103,7 @@ export class BotsService {
   /** Your private chat with a bot. */
   async openChat(userId: string, botId: string): Promise<ConversationDto> {
     const bot = await this.prisma.bot.findFirst({
-      where: { AND: [this.visibleTo(userId), { id: botId }] },
+      where: { AND: [await this.visibleTo(userId), { id: botId }] },
       select: card,
     });
     if (!bot) throw new AppError('NOT_FOUND', 'Bot not found');
@@ -119,8 +120,9 @@ export class BotsService {
     return this.prisma.bot.update({ where: { id: botId }, data: { published }, select });
   }
 
-  private visibleTo(userId: string): Prisma.BotWhereInput {
-    return { OR: [{ published: true }, { ownerId: userId }] };
+  private async visibleTo(userId: string): Promise<Prisma.BotWhereInput> {
+    const inside = await reachableBy(this.prisma, userId);
+    return { OR: [{ published: true, owner: inside }, { ownerId: userId }] };
   }
 
   async create(userId: string, input: BotInput): Promise<BotDto> {
@@ -188,6 +190,7 @@ export class BotsService {
 
   async addToChat(userId: string, conversationId: string, botId: string): Promise<void> {
     await this.requireManager(userId, conversationId);
+    await requireInside(this.prisma, userId, conversationId);
     await this.requireSharedChat(conversationId);
     await this.own(userId, botId);
     const present = await this.prisma.conversationBot.findMany({ where: { conversationId } });
@@ -202,6 +205,7 @@ export class BotsService {
   /** The bot's owner, or whoever can manage the chat, may take it out. */
   async removeFromChat(userId: string, conversationId: string, botId: string): Promise<void> {
     await this.conversations.requireMember(userId, conversationId);
+    await requireInside(this.prisma, userId, conversationId);
     await this.requireSharedChat(conversationId);
     const bot = await this.prisma.bot.findUnique({ where: { id: botId } });
     if (bot?.ownerId !== userId) await this.requireManager(userId, conversationId);
@@ -215,8 +219,8 @@ export class BotsService {
       where: { id: conversationId },
       select: { settings: true },
     });
-    const { botChat, aiChat } = settings as ChatSettings;
-    if (botChat || aiChat) {
+    const { botChat, aiChat, notices } = settings as ChatSettings;
+    if (botChat || aiChat || notices) {
       throw new AppError('VALIDATION_FAILED', 'Bots cannot be added to or removed from this chat');
     }
   }

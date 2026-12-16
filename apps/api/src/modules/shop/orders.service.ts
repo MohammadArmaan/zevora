@@ -22,6 +22,7 @@ import {
   type SellerKeys,
   type SellerRazorpay,
 } from './seller-razorpay.js';
+import { canReach } from '../organizations/walls.js';
 
 const HOLD_MS = ORDER_HOLD_MINUTES * 60_000;
 /** Someone who cannot be asked about a payment for this long has the hold released anyway. */
@@ -107,6 +108,7 @@ export class OrdersService {
     });
     const gone = new AppError('NOT_FOUND', 'That is no longer on sale');
     if (!listing?.active || !listing.bot.published) throw gone;
+    if (!(await canReach(this.prisma, buyerId, listing.bot.ownerId))) throw gone;
     if (listing.startsAt && listing.startsAt <= new Date()) throw gone;
     if (listing.bot.ownerId === buyerId) {
       throw new AppError('VALIDATION_FAILED', 'You cannot buy from your own bot');

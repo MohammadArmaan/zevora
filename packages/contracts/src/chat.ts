@@ -203,6 +203,10 @@ export const conversationDtoSchema = z.object({
   /** For DIRECT conversations: the other person. */
   /** Set when this is a private chat with a bot or Zevora AI. Defaults for servers that predate it. */
   botChat: botCardSchema.nullable().default(null),
+  /** Closed by the organisation lock: the history can be read, nothing can be sent. */
+  locked: z.boolean().default(false),
+  /** Only Zevora writes here (organisation invitations). */
+  notices: z.boolean().default(false),
   peer: userSummarySchema.nullable(),
   /** Your private settings for the other person in a DIRECT chat. */
   contact: z

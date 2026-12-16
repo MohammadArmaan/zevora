@@ -31,6 +31,7 @@ import {
   type AiTone,
   withChatNotes,
 } from './prompts.js';
+import { canReach, requireInside } from '../organizations/walls.js';
 
 /** Context budgets in characters (about 4 per token), sized for Groq's free tier. */
 const REPLY_CONTEXT = { messages: 40, chars: 6_000 };
@@ -87,6 +88,8 @@ export class AiService {
       if (!text.includes('@') && !message.replyToMessageId && !text.trim().endsWith('?')) return;
       if (settings.aiEnabled === false) return;
       for (const responder of await this.responders(message, text, settings)) {
+        // A bot from outside the asker's organisation stays quiet.
+        if (responder && !(await canReach(this.prisma, senderId, responder.ownerId))) continue;
         if ((await this.gate.take(senderId)) !== 'ok') return;
         const notes = settings.botSettings?.[responder?.id ?? 'zevora']?.notes;
         await this.reply(message, senderId, text, responder, notes);
@@ -122,7 +125,10 @@ export class AiService {
       bot = installed?.bot ?? null;
     }
     const gone = !!settings.botChat && !bot;
-    const hidden = !!bot && !bot.published && bot.ownerId !== senderId;
+    const hidden =
+      !!bot &&
+      bot.ownerId !== senderId &&
+      (!bot.published || !(await canReach(this.prisma, senderId, bot.ownerId)));
     const allowed = gone || hidden ? 'ok' : await this.gate.take(senderId);
     // Silence would look broken here, so say why there is no real answer.
     const excuse = gone
@@ -435,6 +441,7 @@ export class AiService {
   /** Each person in a DM, or a group's admins, can switch the assistant off for that chat. */
   async setEnabled(userId: string, conversationId: string, enabled: boolean): Promise<void> {
     const member = await this.conversations.requireMember(userId, conversationId);
+    await requireInside(this.prisma, userId, conversationId);
     const conversation = await this.prisma.conversation.findUniqueOrThrow({
       where: { id: conversationId },
       select: { type: true, settings: true, members: { where: { leftAt: null } } },
@@ -456,6 +463,7 @@ export class AiService {
 
   private async authorise(userId: string, conversationId: string) {
     const member = await this.conversations.requireMember(userId, conversationId);
+    await requireInside(this.prisma, userId, conversationId);
     if (!this.llm) throw new AppError('AI_UNAVAILABLE', 'Zevora AI is not set up on this server');
     if (!(await this.enabled(conversationId))) {
       throw new AppError('AI_NOT_PERMITTED', 'Zevora AI is turned off in this chat');

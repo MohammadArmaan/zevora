@@ -16,11 +16,13 @@ import { controlsRouter } from './modules/chat/controls.routes.js';
 import { groupsRouter } from './modules/chat/groups.routes.js';
 import { funRouter } from './modules/fun/fun.routes.js';
 import { healthRouter } from './modules/health/health.routes.js';
+import { organizationsRouter } from './modules/organizations/organizations.routes.js';
 import { pushRouter } from './modules/push/push.routes.js';
 import { safetyRouter } from './modules/safety/safety.routes.js';
 import { shopRouter } from './modules/shop/shop.routes.js';
 import { storiesRouter } from './modules/stories/stories.routes.js';
 import { usersRouter } from './modules/users/users.routes.js';
+import { workspacesRouter } from './modules/workspaces/workspaces.routes.js';
 
 export type AppDependencies = Pick<Container, 'env' | 'logger' | 'health' | 'allowedOrigins'> &
   Partial<
@@ -45,6 +47,8 @@ export type AppDependencies = Pick<Container, 'env' | 'logger' | 'health' | 'all
       | 'safety'
       | 'push'
       | 'billing'
+      | 'organizations'
+      | 'workspaces'
       | 'shop'
       | 'orders'
       | 'sales'
@@ -155,6 +159,14 @@ export function createApp(deps: AppDependencies): Express {
     if (deps.push) v1.use(pushRouter({ push: deps.push, requireAuth: authenticate }));
     if (deps.billing) {
       v1.use(billingRouter({ billing: deps.billing, limiter, requireAuth: authenticate }));
+    }
+    if (deps.organizations) {
+      const { organizations } = deps;
+      v1.use(organizationsRouter({ organizations, limiter, requireAuth: authenticate }));
+    }
+    if (deps.workspaces) {
+      const { workspaces } = deps;
+      v1.use(workspacesRouter({ workspaces, limiter, requireAuth: authenticate }));
     }
     if (deps.shop && deps.orders && deps.sales) {
       v1.use(

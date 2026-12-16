@@ -43,9 +43,10 @@ export class BillingService {
   ) {}
 
   async overview(userId: string): Promise<BillingOverview> {
-    const [plans, current, aiRequestsToday, payments] = await Promise.all([
+    const [plans, current, usage, aiRequestsToday, payments] = await Promise.all([
       this.prisma.plan.findMany({ orderBy: { rank: 'asc' } }),
       this.entitlements.of(userId),
+      this.entitlements.usageLimits(userId),
       this.entitlements.aiRequestsToday(userId),
       this.prisma.payment.findMany({
         where: { userId },
@@ -65,7 +66,11 @@ export class BillingService {
       })),
       currentPlan: planKeySchema.parse(current.plan.key),
       subscription: current.subscription ? toDto(current.subscription) : null,
-      usage: { aiRequestsToday },
+      usage: {
+        aiRequestsToday,
+        aiRequestsPerDay: usage.limits.aiRequestsPerDay,
+        organization: usage.organization,
+      },
       payments: payments.map((p) => ({
         id: p.id,
         amountPaise: p.amountPaise,

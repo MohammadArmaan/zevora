@@ -28,6 +28,7 @@ import { createRedis } from '../infra/redis.js';
 import type { RateLimitRule } from '../infra/rate-limit.js';
 import { AppError } from '../lib/app-error.js';
 import { RULES } from '../middleware/rate-limit.js';
+import { registerWorkspaceSockets } from '../modules/workspaces/workspaces.socket.js';
 import { rooms, type ChatServer } from '../modules/realtime/hub.js';
 import { defineHandler } from './handler.js';
 
@@ -53,6 +54,8 @@ export type GatewayDeps = Pick<
   | 'groupCalls'
   | 'presence'
   | 'allowedOrigins'
+  | 'workspaces'
+  | 'workspaceDocs'
 >;
 
 export interface Gateway {
@@ -83,14 +86,16 @@ export function attachGateway(httpServer: HttpServer, deps: GatewayDeps): Gatewa
     presence,
     calls,
     groupCalls,
+    workspaces,
+    workspaceDocs,
   } = deps;
   const closers: Array<() => Promise<unknown>> = [];
 
   const io: ChatServer = new Server(httpServer, {
     cors: { origin: deps.allowedOrigins, credentials: false },
     serveClient: false,
-    // Messages are capped at 4000 characters; nothing legitimate needs a large frame.
-    maxHttpBufferSize: 64 * 1024,
+    // Messages are capped at 4000 characters; a change to a shared board is the largest frame.
+    maxHttpBufferSize: 512 * 1024,
     connectionStateRecovery: undefined,
   });
   if (env.SOCKET_REDIS_ADAPTER) {
@@ -218,7 +223,9 @@ export function attachGateway(httpServer: HttpServer, deps: GatewayDeps): Gatewa
       'conversation:join',
       defineHandler(z.object({ conversationId: idSchema }), logger, async ({ conversationId }) => {
         await conversations.requireMember(userId, conversationId);
-        await socket.join(rooms.conversation(conversationId));
+        // A chat closed by the organisation lock can be read, but is never listened to.
+        const locked = await conversations.lockedAmong(userId, [conversationId]);
+        if (!locked.has(conversationId)) await socket.join(rooms.conversation(conversationId));
         const dto = await conversations.get(userId, conversationId);
         return { lastSeq: dto.lastSeq };
       }),
@@ -380,6 +387,13 @@ export function attachGateway(httpServer: HttpServer, deps: GatewayDeps): Gatewa
       })),
     );
 
+    registerWorkspaceSockets(socket, {
+      workspaces,
+      docs: workspaceDocs,
+      logger,
+      enforceJoin: (id) => enforce(RULES.workspaceJoin, id),
+    });
+
     socket.on('typing:start', typing(true));
     socket.on('typing:stop', typing(false));
 
@@ -450,6 +464,7 @@ export function attachGateway(httpServer: HttpServer, deps: GatewayDeps): Gatewa
     io,
     close: async () => {
       await new Promise<void>((resolve) => void io.close(() => resolve()));
+      await workspaceDocs.flushAll();
       for (const close of closers) await close();
     },
   };

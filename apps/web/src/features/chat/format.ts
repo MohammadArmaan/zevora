@@ -160,6 +160,9 @@ export function systemText(
     return `${kind === 'video' ? 'Video' : 'Voice'} call${length}`;
   }
   if (event === 'GROUP_CREATED') return `${actor} created this group`;
+  if (event === 'ORG_INVITE') {
+    return `Invitation to join ${String(message.metadata.organizationName)}`;
+  }
   const { targetId, targetName, title, names, onlyAdmins } = message.metadata;
   const target = targetId === meId ? 'you' : String(targetName ?? 'someone');
   switch (event) {

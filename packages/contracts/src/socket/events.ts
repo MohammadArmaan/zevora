@@ -88,6 +88,18 @@ export interface ClientToServerEvents {
 
   'typing:start': (payload: { conversationId: string }) => void;
   'typing:stop': (payload: { conversationId: string }) => void;
+
+  // Boards and code files edited together. `update` is a binary Yjs message.
+  'workspace:join': (
+    payload: { id: string; clientId: number },
+    ack: AckCallback<{ state: Uint8Array; canEdit: boolean }>,
+  ) => void;
+  'workspace:update': (
+    payload: { id: string; update: Uint8Array },
+    ack: AckCallback<Record<string, never>>,
+  ) => void;
+  'workspace:awareness': (payload: { id: string; update: Uint8Array }) => void;
+  'workspace:leave': (payload: { id: string }) => void;
 }
 
 export interface ServerToClientEvents {
@@ -138,6 +150,15 @@ export interface ServerToClientEvents {
   'groupcall:incoming': (payload: { call: GroupCallDto; from: UserSummary }) => void;
   /** Who is on a group's call changed (`call: null` once it has ended). */
   'groupcall:updated': (payload: { conversationId: string; call: GroupCallDto | null }) => void;
+
+  // Binary payloads arrive in the browser as ArrayBuffer.
+  'workspace:update': (payload: { id: string; update: Uint8Array | ArrayBuffer }) => void;
+  'workspace:awareness': (payload: { id: string; update: Uint8Array | ArrayBuffer }) => void;
+  /** Someone opened it: send them your cursor. */
+  'workspace:peer-joined': (payload: { id: string }) => void;
+  'workspace:peer-left': (payload: { id: string; clientId: number }) => void;
+  /** Stop listening and join again, which checks your access afresh. */
+  'workspace:reset': (payload: { id: string }) => void;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type

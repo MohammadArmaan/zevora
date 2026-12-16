@@ -3,6 +3,7 @@ import type { PrismaClient } from '@zevora/db';
 import type { Logger } from '../../infra/logger.js';
 import { AppError } from '../../lib/app-error.js';
 import { aliasesOf } from '../safety/blocks.js';
+import { shutOut } from '../organizations/walls.js';
 import type { PushOptions, PushSender, PushTarget } from './push-sender.js';
 import type { CallEndReason } from '@zevora/contracts';
 
@@ -100,9 +101,10 @@ export class PushService {
     const sender = this.sender;
     if (!sender) return;
     const now = new Date();
+    const shut = await shutOut(this.prisma, message.conversationId);
     const subscribed = await this.prisma.pushSubscription.findMany({
       where: {
-        userId: { not: senderId },
+        userId: { not: senderId, notIn: [...shut.keys()] },
         user: {
           status: 'ACTIVE',
           memberships: {
@@ -312,7 +314,10 @@ export class PushService {
         },
         select: { userId: true },
       });
-      const reachable = await this.reachable(members.map((m) => m.userId));
+      const shut = await shutOut(this.prisma, call.conversationId);
+      const reachable = await this.reachable(
+        members.map((m) => m.userId).filter((id) => !shut.has(id)),
+      );
       if (reachable.length === 0) return;
       const conversation = await this.prisma.conversation.findUniqueOrThrow({
         where: { id: call.conversationId },

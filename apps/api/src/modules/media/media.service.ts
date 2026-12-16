@@ -5,6 +5,7 @@ import sharp from 'sharp';
 import type { Logger } from '../../infra/logger.js';
 import type { ObjectStorage } from '../../infra/storage.js';
 import { AppError } from '../../lib/app-error.js';
+import { requireInside, shutFor } from '../organizations/walls.js';
 import type { ConversationsService } from '../chat/conversations.service.js';
 import { cleanFileName, detectFile, extensionOf } from './file-types.js';
 
@@ -85,6 +86,7 @@ export class MediaService {
   ): Promise<AttachmentDto> {
     const storage = this.requireStorage();
     await this.conversations.requireMember(userId, conversationId);
+    await requireInside(this.prisma, userId, conversationId);
 
     const fileName = cleanFileName(file.originalname);
     const detected = await detectFile(file.buffer, fileName, { audio: options.voice === true });
@@ -262,7 +264,11 @@ export class MediaService {
   ): Promise<AttachmentDto> {
     const asset = await this.prisma.mediaAsset.findFirst({
       where: { id: assetId, status: 'READY', deletedAt: null },
-      include: { attachments: { select: { message: { select: { conversationId: true } } } } },
+      include: {
+        attachments: {
+          select: { message: { select: { conversationId: true, createdAt: true } } },
+        },
+      },
     });
     const conversationIds = new Set<string>(
       [
@@ -275,7 +281,17 @@ export class MediaService {
     for (const conversationId of conversationIds) {
       allowed = await this.conversations
         .requireMember(userId, conversationId)
-        .then(() => true)
+        .then(async () => {
+          const shut = await shutFor(this.prisma, userId, conversationId);
+          // From a closed chat, only files that were shared before it closed.
+          return (
+            !shut ||
+            asset.attachments.some(
+              (a) =>
+                a.message.conversationId === conversationId && a.message.createdAt < shut.since,
+            )
+          );
+        })
         .catch(() => false);
       if (allowed) break;
     }

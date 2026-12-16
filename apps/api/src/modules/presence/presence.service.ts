@@ -3,6 +3,7 @@ import type { PrismaClient } from '@zevora/db';
 import type { Redis } from 'ioredis';
 import type { Logger } from '../../infra/logger.js';
 import { blockedWith } from '../safety/blocks.js';
+import { unreachable } from '../organizations/walls.js';
 
 /** A connection that hasn't heartbeated for this long is treated as gone (crashed instance). */
 export const PRESENCE_STALE_MS = 75_000;
@@ -51,17 +52,23 @@ export class PresenceService {
   private lastSeenKey = (userId: string) => `presence:last:${userId}`;
 
   private async apply(userId: string, socketId: string, value: string): Promise<PresenceChange> {
-    const [before, after] = (await this.redis.eval(
-      APPLY,
-      1,
-      this.key(userId),
-      socketId,
-      value,
-      Date.now(),
-      PRESENCE_STALE_MS,
-      KEY_TTL_MS,
-    )) as [PresenceState, PresenceState];
-    return { userId, before, after };
+    try {
+      const [before, after] = (await this.redis.eval(
+        APPLY,
+        1,
+        this.key(userId),
+        socketId,
+        value,
+        Date.now(),
+        PRESENCE_STALE_MS,
+        KEY_TTL_MS,
+      )) as [PresenceState, PresenceState];
+      return { userId, before, after };
+    } catch (error) {
+      // Who is online is a nicety: losing it must not disconnect anyone's chat.
+      this.logger.warn({ err: error }, 'presence unavailable');
+      return { userId, before: 'offline', after: 'offline' };
+    }
   }
 
   /** Registers or refreshes one connection. Called on connect, state change and every heartbeat. */
@@ -104,8 +111,10 @@ export class PresenceService {
       distinct: ['userId'],
     });
     const blocked = await blockedWith(this.prisma, requesterId);
+    const ids = shared.map((m) => m.userId).filter((id) => !blocked.has(id));
+    const outside = await unreachable(this.prisma, requesterId, ids);
     return this.lookup(
-      shared.map((m) => m.userId).filter((id) => !blocked.has(id)),
+      ids.filter((id) => !outside.has(id)),
       true,
     );
   }

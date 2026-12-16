@@ -13,6 +13,7 @@ import type { RealtimeHub } from '../realtime/hub.js';
 import { plainText } from './ai.service.js';
 import type { LlmProvider, SpeechToText } from './llm.js';
 import { callDigestPrompt, callSummaryPrompt, withChatNotes } from './prompts.js';
+import { requireInside, shutOut } from '../organizations/walls.js';
 
 /** Long enough for any call; also how an abandoned transcript disappears. */
 const TTL_S = 6 * 3600;
@@ -75,6 +76,7 @@ export class CallNotesService {
 
   async state(userId: string, conversationId: string): Promise<CallNotesState> {
     await this.conversations.requireMember(userId, conversationId);
+    await requireInside(this.prisma, userId, conversationId);
     const state = await this.load(conversationId);
     const available =
       !!this.llm && !!this.stt && (await this.settings(conversationId)).aiEnabled !== false;
@@ -129,6 +131,7 @@ export class CallNotesService {
     audio: { buffer: Buffer; mimeType: string; at: number },
   ): Promise<void> {
     await this.conversations.requireMember(userId, conversationId);
+    await requireInside(this.prisma, userId, conversationId);
     // No "on the call" check: the last piece arrives just after hanging up.
     const state = await this.require(conversationId);
     if (!state.consented.includes(userId)) {
@@ -277,6 +280,7 @@ export class CallNotesService {
 
   private async requireOnCall(userId: string, conversationId: string): Promise<void> {
     await this.conversations.requireMember(userId, conversationId);
+    await requireInside(this.prisma, userId, conversationId);
     for (const calls of this.calls) {
       if (await calls.isOnCall(userId, conversationId)) return;
     }
@@ -348,7 +352,8 @@ export class CallNotesService {
       where: { conversationId, leftAt: null },
       select: { userId: true },
     });
-    for (const { userId } of members) {
+    const shut = await shutOut(this.prisma, conversationId);
+    for (const { userId } of members.filter((m) => !shut.has(m.userId))) {
       this.hub.toUser(userId, 'callnotes:updated', { conversationId, notes });
     }
   }

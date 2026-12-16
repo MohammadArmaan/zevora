@@ -8,6 +8,7 @@ import type { Logger } from '../../infra/logger.js';
 import type { ObjectStorage } from '../../infra/storage.js';
 import { AppError } from '../../lib/app-error.js';
 import type { EntitlementsService } from '../billing/entitlements.service.js';
+import { requireInside, shutOut } from '../organizations/walls.js';
 import type { ConversationsService } from '../chat/conversations.service.js';
 import { toUserSummary, userSummaryInclude } from '../chat/mappers.js';
 import type { MessagesService } from '../chat/messages.service.js';
@@ -107,6 +108,7 @@ export class GroupCallsService {
 
   private async requireGroup(userId: string, conversationId: string) {
     await this.conversations.requireMember(userId, conversationId);
+    await requireInside(this.prisma, userId, conversationId);
     const conversation = await this.prisma.conversation.findUniqueOrThrow({
       where: { id: conversationId },
       select: { type: true },
@@ -156,7 +158,7 @@ export class GroupCallsService {
   /** The plan of whoever started the call decides how many can be on it. */
   private async requireRoom(state: GroupCallState, userId: string) {
     if (state.participants[userId]) return;
-    const { limits } = await this.entitlements.of(state.startedBy);
+    const { limits } = await this.entitlements.usageLimits(state.startedBy);
     if (Object.keys(state.participants).length >= limits.groupCallSize) {
       throw new AppError(
         'PLAN_LIMIT_REACHED',
@@ -212,7 +214,8 @@ export class GroupCallsService {
       where: { conversationId: input.conversationId, leftAt: null, userId: { not: userId } },
       select: { userId: true },
     });
-    for (const { userId: other } of others) {
+    const shut = await shutOut(this.prisma, input.conversationId);
+    for (const { userId: other } of others.filter((o) => !shut.has(o.userId))) {
       this.hub.toUser(other, 'groupcall:incoming', { call: toDto(state.state), from });
     }
     this.announce(state.state, input.conversationId);
@@ -249,6 +252,7 @@ export class GroupCallsService {
 
   async state(userId: string, conversationId: string): Promise<GroupCallDto | null> {
     await this.conversations.requireMember(userId, conversationId);
+    await requireInside(this.prisma, userId, conversationId);
     const state = await this.load(conversationId);
     return state ? toDto(state) : null;
   }

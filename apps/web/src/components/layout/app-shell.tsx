@@ -1,8 +1,9 @@
 'use client';
 
-import { CircleDashed, LogOut, MessageCircle, Settings, ShieldCheck } from 'lucide-react';
+import { CircleDashed, LogOut, MessageCircle, PenTool, Settings, ShieldCheck } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { useQuery } from '@tanstack/react-query';
 import { Suspense, type ReactNode } from 'react';
 import { LogoMark } from '@/components/brand/logo';
 import { ThemeToggle } from '@/components/theme-toggle';
@@ -18,7 +19,10 @@ import { useLogout, useMe } from '@/features/auth/api';
 import { useConversations } from '@/features/chat/api';
 import { UserAvatar } from '@/features/chat/components/user-avatar';
 import { useStories } from '@/features/stories/api';
+import { organizationsApi, organizationsKey } from '@/features/organizations/api';
+import { useHydrated } from '@/lib/use-hydrated';
 import { cn } from '@/lib/utils';
+import { useAuthStore } from '@/stores/auth-store';
 
 // Only features that exist are listed; Calls, Calendar and AI join as their stages land.
 const NAV = [
@@ -35,6 +39,12 @@ const NAV = [
     match: (p: string) => p === '/app/stories',
   },
   {
+    href: '/app/workspace',
+    label: 'Workspace',
+    icon: PenTool,
+    match: (p: string) => p.startsWith('/app/workspace'),
+  },
+  {
     href: '/app/settings',
     label: 'Profile',
     icon: Settings,
@@ -48,23 +58,41 @@ const NAV = [
   },
 ];
 
+/** Workspace is listed only for people in an organisation. */
+function useNav() {
+  const signedIn = useAuthStore((s) => s.status === 'authenticated');
+  // Asked of the organisation, so a fault in the workspace does not hide the way to it.
+  const { data } = useQuery({
+    queryKey: organizationsKey,
+    queryFn: organizationsApi.overview,
+    enabled: signedIn,
+    staleTime: 60_000,
+  });
+  // The server cannot know this, so its HTML and the first render here must both leave it out.
+  const inOrganization = useHydrated() && !!data?.organizations.length;
+  return inOrganization ? NAV : NAV.filter((item) => item.href !== '/app/workspace');
+}
+
 function useTotalUnread() {
-  const conversations = useConversations().data;
+  const { data } = useConversations();
+  const conversations = useHydrated() ? data : undefined;
   return conversations?.reduce((sum, c) => sum + c.unreadCount, 0) ?? 0;
 }
 
 /** A dot on Stories when someone has posted something you have not seen. */
 function useNewStories() {
-  const feed = useStories().data;
+  const { data } = useStories();
+  const feed = useHydrated() ? data : undefined;
   return !!feed?.items.some((g) => !g.mine && g.stories.some((s) => !s.seen));
 }
 
 function RailNav({ totalUnread }: { totalUnread: number }) {
   const pathname = usePathname();
   const newStories = useNewStories();
+  const nav = useNav();
   return (
     <nav aria-label="Main" className="flex flex-1 flex-col items-center gap-2">
-      {NAV.map(({ href, label, icon: Icon, match }) => {
+      {nav.map(({ href, label, icon: Icon, match }) => {
         const active = match(pathname);
         return (
           <Link
@@ -97,12 +125,13 @@ function RailNav({ totalUnread }: { totalUnread: number }) {
 function MobileNav({ totalUnread }: { totalUnread: number }) {
   const pathname = usePathname();
   const newStories = useNewStories();
+  const nav = useNav();
   return (
     <nav
       aria-label="Main"
       className="glass-strong z-10 flex items-center justify-around border-t px-2 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] md:hidden"
     >
-      {NAV.map(({ href, label, icon: Icon, match }) => {
+      {nav.map(({ href, label, icon: Icon, match }) => {
         const active = match(pathname);
         return (
           <Link
@@ -132,7 +161,9 @@ function MobileNav({ totalUnread }: { totalUnread: number }) {
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const me = useMe().data;
+  const { data } = useMe();
+  // Your profile can arrive before this part of the page hydrates; showing it then breaks it.
+  const me = useHydrated() ? data : undefined;
   const logout = useLogout();
   const totalUnread = useTotalUnread();
 
